@@ -1,163 +1,87 @@
-#include <stdio.h>
-#include <string.h>
-#include <stdint.h>
-#include <stdbool.h>
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "driver/twai.h"
-#include "esp_log.h"
-#include "esp_crc.h"
+# ESP32 BMS OTA Gateway
 
-#include "app_shared.h" 
-#include "can_manager.h"
+**A high-integrity WiFi-to-CAN bridge designed to perform wireless firmware updates for Battery Management Systems (BMS).**
 
-static const char *TAG = "CAN_MGR";
+## 📖 Project Overview
 
-#define GPIO_RX 35
-#define GPIO_TX 32
+This project implements a **Protocol Gateway** using the ESP32 SoC to bridge high-level TCP/IP networks (WiFi) with low-level automotive control networks (CAN bus). It enables engineers and technicians to flash BMS firmware updates Over-the-Air (OTA) via a secure web browser interface, eliminating the need for physical programming cables.
 
-// IDs
-#define ID_HANDSHAKE 0x017B84
-#define ID_START     0x027B84
-#define ID_SIZE      0x037B84
-#define ID_DATA      0x047B84
-#define ID_BMS_ACK   0x067B84
+The system utilizes a **Store-and-Verify** architecture: firmware is fully buffered in the ESP32's RAM and cryptographically verified (SHA-256) before any data is sent to the target BMS, ensuring safety and reliability.
 
-static void init_twai() {
-    twai_stop();
-    twai_driver_uninstall();
+---
 
-    twai_general_config_t g_config = TWAI_GENERAL_CONFIG_DEFAULT(GPIO_TX, GPIO_RX, TWAI_MODE_NORMAL);
-    g_config.tx_queue_len = 20; 
-    
-    twai_timing_config_t t_config = TWAI_TIMING_CONFIG_250KBITS(); 
-    twai_filter_config_t f_config = TWAI_FILTER_CONFIG_ACCEPT_ALL();
+## 👨‍💻 Author Information
 
-    if (twai_driver_install(&g_config, &t_config, &f_config) == ESP_OK) {
-        ESP_LOGI(TAG, "Driver Installed (Simulation)");
-    }
-    twai_start();
-}
+| Role | Details |
+| :--- | :--- |
+| **Author** | **Miyuru Lakshan** |
+| **Employee ID** | **E2237** |
+| **Date** | December 2025 |
 
-static uint16_t calc_crc_custom(uint8_t *ptr, int count) {
-    uint16_t crc = 0;
-    while (--count >= 0) {
-        crc = crc ^ (int) * ptr++ << 8;
-        for (int i = 0; i < 8; i++) {
-            if (crc & 0x8000) crc = (crc << 1) ^ 0x1021;
-            else crc = crc << 1;
-        }
-    }
-    return crc;
-}
+---
 
-static void send_frame(uint32_t id, uint8_t *data, uint8_t len) {
-    twai_message_t tx_msg = { .extd = 1, .identifier = id, .data_length_code = 8 };
-    memcpy(tx_msg.data, data, len);
-    twai_transmit(&tx_msg, pdMS_TO_TICKS(10));
-}
+## 🚀 Key Features
 
-static bool wait_for_bms_ack(uint32_t timeout_ms) {
-    twai_message_t rx_msg;
-    TickType_t start = xTaskGetTickCount();
-    TickType_t wait = pdMS_TO_TICKS(timeout_ms);
-    if(wait == 0) wait = 1;
+* **SoftAP Network Mode:** Operates as an independent Access Point (`ESP32_BMS_Updater`), removing dependency on external routers.
+* **End-to-End Integrity:**
+    * **SHA-256:** The web browser calculates a hash of the file. The ESP32 recalculates it in RAM and compares the two to detect any upload corruption.
+    * **CRC-16:** Every CAN bus packet includes a custom CRC check to prevent electrical noise corruption.
+* **Robust CAN Protocol:** Uses the **TWAI** driver with a custom **Stop-and-Wait ARQ** protocol (Handshake $\to$ Size $\to$ Start $\to$ Data).
+* **Verbose Debugging:** Detailed packet-level logging via Serial/UART for in-depth troubleshooting.
+* **Remote Reset:** "Soft Reset" functionality via the web dashboard to clear buffers and restart the system without power cycling.
+* **Format Support:** Automatically handles and cleans `.txt` and `.hex` firmware input files.
 
-    while ((xTaskGetTickCount() - start) < wait) {
-        if (twai_receive(&rx_msg, 0) == ESP_OK) { 
-            if (rx_msg.identifier == ID_BMS_ACK) return true; 
-        }
-        taskYIELD(); 
-    }
-    return false; 
-}
+---
 
-// --- SIMULATION TASK ---
-void ota_task(void *arg) {
-    ESP_LOGI(TAG, "--- STARTED SIMULATION (NO BMS REQUIRED) ---");
-    init_twai();
+## 🛠️ Technical Architecture
 
-    strcpy(ota_status_msg, "Handshake...");
-    uint8_t data[8] = {0};
+### 1. Network Layer (Ingestion)
+* **Stack:** LwIP / ESP-HTTPD.
+* **Protocol:** HTTP/1.1 POST.
+* **Security:** WPA2-PSK (Default Password: `password123`).
 
-    // 1. Handshake (Simulated)
-    data[0] = 0x01;
-    send_frame(ID_HANDSHAKE, data, 8);
-    
-    // SIMULATION: Ignore failure
-    if (!wait_for_bms_ack(500)) {
-        ESP_LOGW(TAG, "[SIM] No BMS Handshake, continuing anyway...");
-    }
+### 2. Transport Layer (Transmission)
+* **Driver:** ESP32 TWAI (Two-Wire Automotive Interface), compatible with ISO 11898-1 (CAN 2.0B).
+* **Bitrate:** 250 kbps.
+* **Flow Control:** Strict Request/Acknowledge (ACK) mechanism. The ESP32 waits for the BMS to confirm every command (Handshake, Start, Data Write) before proceeding.
 
-    // 2. Meta Data
-    data[0] = firmware_len & 0xFF; data[1] = firmware_len >> 8;
-    send_frame(ID_SIZE, data, 8);
-    vTaskDelay(pdMS_TO_TICKS(50)); 
+---
 
-    // 3. Start
-    memset(data, 0, 8);
-    data[0] = 0x69; data[1] = 0x32;
-    send_frame(ID_START, data, 8);
-    vTaskDelay(pdMS_TO_TICKS(100)); 
+## 🔌 Hardware Configuration
 
-    // 4. SIMULATED DATA LOOP
-    strcpy(ota_status_msg, "Flashing...");
-    ota_sent_bytes = 0;
-    
-    while (ota_sent_bytes < firmware_len) {
-        
-        // BURST: 2 Packets
-        for (int i = 0; i < 2; i++) {
-            if (ota_sent_bytes >= firmware_len) break;
+This firmware is configured for **ESP32-WROOM-32** or **ESP32-WROVER** modules.
 
-            uint8_t chunk[8] = {0};
-            int rem = firmware_len - ota_sent_bytes;
-            int len = (rem > 6) ? 6 : rem;
+### Pinout Mapping
+| Signal | ESP32 GPIO | Description |
+| :--- | :--- | :--- |
+| **CAN TX** | `GPIO 32` | Connect to Transceiver TX (CTX) |
+| **CAN RX** | `GPIO 35` | Connect to Transceiver RX (CRX) |
+| **VCC/GND** | - | 3.3V / GND |
 
-            memcpy(chunk, &firmware_buffer[ota_sent_bytes], len);
-            uint16_t crc = calc_crc_custom(chunk, 6);
-            chunk[6] = crc & 0xFF; chunk[7] = crc >> 8;
+**Required Components:**
+* ESP32 Development Board.
+* 3.3V CAN Transceiver
+* Target BMS with compatible Bootloader.
 
-            send_frame(ID_DATA, chunk, 8);
-            ota_sent_bytes += len;
-        }
-        
-        // SIMULATION: Ignore Missing ACK
-        if (!wait_for_bms_ack(10)) {
-            // Do nothing, just keep going
-        }
+---
 
-        // SIMULATION: Add artificial delay so you can SEE the bar move.
-        // Without this, the ESP32 is so fast in simulation it finishes instantly.
-        // 10ms delay roughly simulates a BMS writing to flash.
-        vTaskDelay(pdMS_TO_TICKS(10)); 
-    }
+## 📦 Installation & Setup
 
-    strcpy(ota_status_msg, "Success");
-    ESP_LOGI(TAG, "SIMULATION COMPLETE");
+### 1. Prerequisites
+* **ESP-IDF v5.x** (Espressif IoT Development Framework).
+* **Visual Studio Code** with Espressif Extension.
 
-    // Jump to cleanup to avoid compiler warning
-    goto cleanup;
+### 2. Build and Flash
+```bash
+# 1. Clone the repository
+git clone <repository_url>
 
-cleanup:
-    twai_stop();
-    twai_driver_uninstall();
-    if (firmware_buffer) { free(firmware_buffer); firmware_buffer = NULL; }
-    SYSTEM_IS_BUSY = false; 
-    vTaskDelete(NULL);
-}
+# 2. Configure Project (Optional)
+idf.py menuconfig
+# Navigate to "BMS Updater Configuration" to change WiFi SSID/Pass
 
-// --- START FUNCTION (Pinned to Core 1) ---
-esp_err_t start_can_update_task(void) {
-    TaskHandle_t task_handle;
-    BaseType_t res = xTaskCreatePinnedToCore(
-        ota_task,         
-        "ota_can_task",   
-        4096,             
-        NULL,             
-        20,               // High Priority
-        &task_handle,     
-        1                 // Core 1
-    );
-    return (res == pdPASS) ? ESP_OK : ESP_FAIL;
-}
+# 3. Build
+idf.py build
+
+# 4. Flash (Replace COMx with your port)
+idf.py -p COM3 flash monitor
