@@ -144,7 +144,6 @@ const char* index_html =
             "let hex = cleanHex(raw);"
             
             "if(hex.length % 2 !== 0 || hex.length === 0) { alert('Invalid Data (Odd length)! Check your input.'); return; }"
-            "if(hex.length > 300000) { alert('File too large (>150KB binary)!'); return; }"
             
             "document.getElementById('uploadBtn').disabled = true;"
             "document.getElementById('uploadStatus').innerText = 'Calculating Hash...';"
