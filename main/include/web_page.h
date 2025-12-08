@@ -64,6 +64,7 @@ const char* index_html =
     "<script>"
         // --- 1. HEX TO BYTES ---
         "function hexToBytes(hex) {"
+            // "console.log('Hex input:', hex);"
             "if (hex.length % 2 !== 0) throw new Error('Odd hex length');"
             "var bytes = new Uint8Array(hex.length / 2);"
             "for (var i = 0; i < hex.length; i += 2) {"

@@ -68,7 +68,7 @@ This firmware is configured for **ESP32-WROOM-32** or **ESP32-WROVER** modules.
 ## 📦 Installation & Setup
 
 ### 1. Prerequisites
-* **ESP-IDF v5.x** (Espressif IoT Development Framework).
+* **ESP-IDF v5.2** (Espressif IoT Development Framework).
 * **Visual Studio Code** with Espressif Extension.
 
 ### 2. Build and Flash
