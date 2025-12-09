@@ -1,3 +1,4 @@
+/* file: app_shared.h */
 #ifndef APP_SHARED_H
 #define APP_SHARED_H
 
@@ -5,15 +6,24 @@
 #include <stdint.h>
 #include <stddef.h>
 
-// Status Flags
+// --- SHARED GLOBALS ---
+
+// Flag to prevent uploading while flashing
 extern volatile bool SYSTEM_IS_BUSY;
 
-// Data Pointers
+// Pointer to the firmware data in RAM (Heap)
 extern uint8_t *firmware_buffer;
+
+// Length of the firmware data
 extern size_t firmware_len;
 
-// Progress Tracking
+// Total size for progress tracking
+extern volatile uint32_t ota_total_size;
+
+// How many bytes currently sent over CAN
 extern volatile uint32_t ota_sent_bytes;
+
+// Status message to display on Web UI
 extern char ota_status_msg[32];
 
 #endif // APP_SHARED_H

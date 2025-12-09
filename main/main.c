@@ -1,12 +1,14 @@
+/* file: main.c */
 #include "nvs_flash.h"
 #include "esp_wifi.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "web_server.h"
-#include "sdkconfig.h" // Required to read the menuconfig variables
+#include "sdkconfig.h"
 
 static const char *TAG = "MAIN";
 
+// Initialize SoftAP WiFi
 static void wifi_init_softap(void) {
     esp_netif_init();
     esp_event_loop_create_default();
@@ -14,7 +16,6 @@ static void wifi_init_softap(void) {
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     esp_wifi_init(&cfg);
 
-    // Use the CONFIG_ macros defined in Kconfig.projbuild
     wifi_config_t wifi_config = {
         .ap = {
             .ssid = CONFIG_ESP_WIFI_SSID,
@@ -26,7 +27,6 @@ static void wifi_init_softap(void) {
         },
     };
 
-    // If password is empty in menuconfig, set to OPEN mode
     if (strlen(CONFIG_ESP_WIFI_PASSWORD) == 0) {
         wifi_config.ap.authmode = WIFI_AUTH_OPEN;
     }
@@ -41,8 +41,7 @@ static void wifi_init_softap(void) {
     }
     
     esp_wifi_start();
-    ESP_LOGI(TAG, "WiFi Started. SSID: %s, Channel: %d", 
-             CONFIG_ESP_WIFI_SSID, CONFIG_ESP_WIFI_CHANNEL);
+    ESP_LOGI(TAG, "WiFi Started. SSID: %s", CONFIG_ESP_WIFI_SSID);
 }
 
 void app_main(void) {
@@ -54,7 +53,7 @@ void app_main(void) {
     }
     ESP_ERROR_CHECK(ret);
 
-    // Start WiFi AP
+    // Start WiFi
     wifi_init_softap();
 
     // Start Web Server

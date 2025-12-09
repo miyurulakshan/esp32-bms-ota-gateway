@@ -1,47 +1,48 @@
+/* file: can_manager.c */
 #include <stdio.h>
 #include <string.h>
-#include <stdint.h>
-#include <stdbool.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "driver/twai.h"
 #include "esp_log.h"
-#include "esp_crc.h"
-
 #include "app_shared.h" 
-#include "can_manager.h"
 
-static const char *TAG = "CAN_MGR";
+static const char *TAG = "CAN"; 
 
 #define GPIO_RX 35
 #define GPIO_TX 32
 
-// CAN IDs
-#define ID_HANDSHAKE 0x017B84
-#define ID_START     0x027B84
-#define ID_SIZE      0x037B84
-#define ID_DATA      0x047B84
-#define ID_BMS_ACK   0x067B84
+// --- IDS ---
+#define ID_HANDSHAKE_TX 0x017B84
+#define ID_START_TX     0x027B84
+#define ID_SIZE_TX      0x037B84
+#define ID_DATA_TX      0x047B84
+#define ID_BMS_RX       0x067B84 
+
+// --- SUM STATUS CODES ---
+#define SUM_HANDSHAKE   0xFF  
+#define SUM_START       290   
+#define SUM_ONGOING     8     
+#define SUM_REQ_MSG     136   
+#define SUM_CMP_MSG     144   
+#define SUM_STOP        16    
 
 static void init_twai() {
     twai_stop();
     twai_driver_uninstall();
-
+    
     twai_general_config_t g_config = TWAI_GENERAL_CONFIG_DEFAULT(GPIO_TX, GPIO_RX, TWAI_MODE_NORMAL);
     g_config.tx_queue_len = 20; 
-    
-    // 250Kbit/s
     twai_timing_config_t t_config = TWAI_TIMING_CONFIG_250KBITS(); 
-    twai_filter_config_t f_config = TWAI_FILTER_CONFIG_ACCEPT_ALL();
+    twai_filter_config_t f_config = TWAI_FILTER_CONFIG_ACCEPT_ALL(); 
 
     if (twai_driver_install(&g_config, &t_config, &f_config) == ESP_OK) {
-        ESP_LOGI(TAG, "CAN Driver Installed");
+        twai_start();
+        ESP_LOGI(TAG, "Driver Started.");
     }
-    twai_start();
 }
 
-// Custom CRC-16 (XMODEM/CCITT-FALSE)
-static uint16_t calc_crc_custom(uint8_t *ptr, int count) {
+static uint16_t calcrc(uint8_t *ptr, int count) {
     uint16_t crc = 0;
     while (--count >= 0) {
         crc = crc ^ (int) * ptr++ << 8;
@@ -53,97 +54,85 @@ static uint16_t calc_crc_custom(uint8_t *ptr, int count) {
     return crc;
 }
 
-static void send_frame(uint32_t id, uint8_t *data, uint8_t len) {
+static void send_frame(uint32_t id, uint8_t *data) {
     twai_message_t tx_msg = { .extd = 1, .identifier = id, .data_length_code = 8 };
-    memcpy(tx_msg.data, data, len);
-    
-    // --- VERBOSE LOGGING: SENDING ---
-    ESP_LOGI(TAG, ">> TX ID: 0x%06lX Data: %02X %02X %02X %02X %02X %02X %02X %02X", 
-             id, data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7]);
-    // --------------------------------
-
-    twai_transmit(&tx_msg, pdMS_TO_TICKS(100)); // 100ms TX timeout
+    memcpy(tx_msg.data, data, 8);
+    twai_transmit(&tx_msg, pdMS_TO_TICKS(100));
 }
 
-// Returns true if ACK received, false if timeout
-static bool wait_for_bms_ack(uint32_t timeout_ms) {
-    twai_message_t rx_msg;
-    TickType_t start = xTaskGetTickCount();
-    TickType_t wait = pdMS_TO_TICKS(timeout_ms);
-    if(wait == 0) wait = 1;
+// --- COMMAND HELPERS ---
+void send_start_cmd() {
+    uint8_t data[8] = {0x69, 0x32, 0, 0, 0, 0, 0, 0};
+    ESP_LOGI(TAG, ">> TX START");
+    send_frame(ID_START_TX, data);
+}
 
-    while ((xTaskGetTickCount() - start) < wait) {
-        if (twai_receive(&rx_msg, 10) == ESP_OK) { 
+void send_size() {
+    uint8_t data[8] = {0};
+    data[0] = firmware_len & 0xFF;
+    data[1] = firmware_len >> 8;
+    ESP_LOGI(TAG, ">> TX SIZE");
+    send_frame(ID_SIZE_TX, data);
+}
+
+void send_start_handshake() {
+    uint8_t data[8] = {0x01, 0, 0, 0, 0, 0, 0, 0};
+    ESP_LOGI(TAG, ">> TX HANDSHAKE");
+    send_frame(ID_HANDSHAKE_TX, data);
+}
+
+void send_reset_bms() {
+    uint8_t data[8] = {0x11, 0, 0, 0, 0, 0, 0, 0};
+    ESP_LOGI(TAG, ">> TX RESET");
+    send_frame(ID_HANDSHAKE_TX, data);
+}
+
+// --- MODIFIED: Receive Full Frame ---
+static int recieve_twai_sum() {
+    twai_message_t rx_msg;
+    // Wait up to 50ms
+    if (twai_receive(&rx_msg, pdMS_TO_TICKS(50)) == ESP_OK) { 
+        if (rx_msg.identifier == ID_BMS_RX) {
+            int sum = 0;
+            for(int i=0; i<8; i++) sum += rx_msg.data[i];
             
-            // --- VERBOSE LOGGING: RECEIVING ---
-            ESP_LOGI(TAG, "<< RX ID: 0x%06lX Data: %02X %02X %02X %02X %02X %02X %02X %02X", 
+            // --- MODIFICATION START: Print Full Frame ---
+            ESP_LOGI(TAG, "<< RX [0x%06lX] %02X %02X %02X %02X %02X %02X %02X %02X | Sum: %d (0x%X)", 
                      rx_msg.identifier, 
                      rx_msg.data[0], rx_msg.data[1], rx_msg.data[2], rx_msg.data[3], 
-                     rx_msg.data[4], rx_msg.data[5], rx_msg.data[6], rx_msg.data[7]);
-            // ----------------------------------
-
-            // Check if message is from BMS (ID_BMS_ACK)
-            if (rx_msg.identifier == ID_BMS_ACK) {
-                return true; 
-            }
+                     rx_msg.data[4], rx_msg.data[5], rx_msg.data[6], rx_msg.data[7],
+                     sum, sum);
+            // --- MODIFICATION END ---
+            
+            return sum;
         }
     }
-    return false; 
+    return 0;
 }
 
-// --- PRODUCTION OTA TASK ---
-void ota_task(void *arg) {
-    ESP_LOGI(TAG, "--- STARTING OTA PROCESS ---");
-    init_twai();
+// --- STATE MACHINE LOGIC ---
 
-    strcpy(ota_status_msg, "Handshake...");
-    uint8_t data[8] = {0};
-
-    // 1. Handshake
-    ESP_LOGI(TAG, "--- STEP 1: HANDSHAKE ---");
-    data[0] = 0x01;
-    send_frame(ID_HANDSHAKE, data, 8);
-    
-    if (!wait_for_bms_ack(2000)) { 
-        ESP_LOGE(TAG, "ERROR: No BMS Response (Handshake Timeout)");
-        strcpy(ota_status_msg, "Error: No BMS Connection");
-        goto cleanup_error;
-    }
-    ESP_LOGI(TAG, "✅ HANDSHAKE COMPLETE");
-
-    // 2. Meta Data (Size)
-    ESP_LOGI(TAG, "--- STEP 2: SEND SIZE ---");
-    data[0] = firmware_len & 0xFF; data[1] = firmware_len >> 8;
-    send_frame(ID_SIZE, data, 8);
-    
-    // ADDED: Wait for ACK here too so you can see it printing
-    if (!wait_for_bms_ack(1000)) {
-        ESP_LOGW(TAG, "Warning: BMS didn't ACK size (Might be normal for some BMS)");
-        // We don't abort here just in case, but now you will see the packet if it exists
-    } else {
-        ESP_LOGI(TAG, "✅ SIZE ACCEPTED");
-    }
-
-    // 3. Start Command
-    ESP_LOGI(TAG, "--- STEP 3: START COMMAND ---");
-    memset(data, 0, 8);
-    data[0] = 0x69; data[1] = 0x32;
-    send_frame(ID_START, data, 8);
-    
-    if (!wait_for_bms_ack(1000)) {
-        ESP_LOGE(TAG, "ERROR: BMS did not ACK start command");
-        strcpy(ota_status_msg, "Error: Start Rejected");
-        goto cleanup_error;
-    }
-    ESP_LOGI(TAG, "✅ START ACKNOWLEDGED - BEGINNING FLASH");
-
-    // 4. DATA TRANSMISSION LOOP
+void run_flashing_loop() {
+    ESP_LOGI(TAG, "--- ENTERING FLASH MODE ---");
     strcpy(ota_status_msg, "Flashing...");
     ota_sent_bytes = 0;
-    
+
     while (ota_sent_bytes < firmware_len) {
         
-        // Send Burst: 2 Packets
+        // 1. Wait for Request (0x88)
+        int timeout = 0;
+        if (ota_sent_bytes > 0) {
+            while (recieve_twai_sum() != SUM_REQ_MSG) {
+                timeout++;
+                if(timeout > 200) { 
+                     ESP_LOGW(TAG, "Waiting for Request (0x88)...");
+                     timeout = 0;
+                }
+                if(!SYSTEM_IS_BUSY) return; 
+            }
+        }
+
+        // 2. Send 2 Frames
         for (int i = 0; i < 2; i++) {
             if (ota_sent_bytes >= firmware_len) break;
 
@@ -151,48 +140,96 @@ void ota_task(void *arg) {
             int rem = firmware_len - ota_sent_bytes;
             int len = (rem > 6) ? 6 : rem;
 
-            memcpy(chunk, &firmware_buffer[ota_sent_bytes], len);
-            
-            uint16_t crc = calc_crc_custom(chunk, 6);
-            chunk[6] = crc & 0xFF; chunk[7] = crc >> 8;
+            // Load Payload
+            chunk[0] = firmware_buffer[ota_sent_bytes];
+            chunk[1] = firmware_buffer[ota_sent_bytes+1];
+            chunk[2] = firmware_buffer[ota_sent_bytes+2];
+            chunk[3] = firmware_buffer[ota_sent_bytes+3];
+            chunk[4] = firmware_buffer[ota_sent_bytes+4];
+            chunk[5] = firmware_buffer[ota_sent_bytes+5];
 
-            send_frame(ID_DATA, chunk, 8);
+            // CRC
+            uint16_t crc = calcrc(chunk, 6);
+            chunk[6] = crc & 0xFF; 
+            chunk[7] = crc >> 8;
+
+            send_frame(ID_DATA_TX, chunk); 
             ota_sent_bytes += len;
+            
+            vTaskDelay(pdMS_TO_TICKS(2));
         }
-        
-        // Wait for ACK
-        if (!wait_for_bms_ack(500)) { 
-            ESP_LOGE(TAG, "ERROR: Write Timeout at offset %ld", ota_sent_bytes);
-            strcpy(ota_status_msg, "Error: Write Timeout");
-            goto cleanup_error;
+        ESP_LOGI(TAG, "Progress: %ld / %d", ota_sent_bytes, firmware_len);
+
+        // 3. Wait for Complete (0x90)
+        timeout = 0;
+        while (recieve_twai_sum() != SUM_CMP_MSG) {
+             timeout++;
+             if(timeout > 200) { 
+                 ESP_LOGW(TAG, "Waiting for Ack (0x90)...");
+                 timeout = 0;
+             }
         }
     }
 
-    strcpy(ota_status_msg, "Success");
-    ESP_LOGI(TAG, "✅ UPDATE COMPLETE SUCCESSFULLY");
+    strcpy(ota_status_msg, "Success!");
+    ESP_LOGI(TAG, "✅ FLASHING COMPLETE");
+}
 
-    goto cleanup_success;
+void ota_task(void *arg) {
+    init_twai();
+    strcpy(ota_status_msg, "Initializing...");
 
-cleanup_error:
-    twai_stop();
-    twai_driver_uninstall();
-    SYSTEM_IS_BUSY = false;
-    vTaskDelete(NULL);
-    return;
+    // 1. Initial Blind Sequence 
+    ESP_LOGI(TAG, "Blind Init Sequence...");
+    vTaskDelay(pdMS_TO_TICKS(5000));
+    send_start_cmd();
+    send_size();
+    send_start_handshake();
 
-cleanup_success:
+    // 2. Dispatch Loop 
+    ESP_LOGI(TAG, "Waiting for BMS Response...");
+    
+    int sum = 0;
+    while (SYSTEM_IS_BUSY) {
+        sum = recieve_twai_sum();
+
+        // Case A: BMS wants Handshake Reset (0xFF)
+        if (sum == SUM_HANDSHAKE) {
+            send_reset_bms();
+            ESP_LOGI(TAG, "Performed Reset. Waiting for Start (290)...");
+            
+            while(recieve_twai_sum() != SUM_START) vTaskDelay(pdMS_TO_TICKS(10));
+            
+            ESP_LOGI(TAG, "Start Received. Resending Config...");
+            vTaskDelay(pdMS_TO_TICKS(5000));
+            send_start_cmd();
+            send_size();
+            ESP_LOGI(TAG, "Config Resent. Waiting for Ready...");
+        }
+        
+        // Case B: BMS is Ready (0x08 or 0x88)
+        else if (sum == SUM_ONGOING || sum == SUM_REQ_MSG) {
+            run_flashing_loop();
+            break; // Done
+        }
+        
+        // Case C: Stopped
+        else if (sum == SUM_STOP) {
+            ESP_LOGW(TAG, "BMS sent STOP.");
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+
+    // Cleanup
     twai_stop();
     twai_driver_uninstall();
     if (firmware_buffer) { free(firmware_buffer); firmware_buffer = NULL; }
-    SYSTEM_IS_BUSY = false; 
+    SYSTEM_IS_BUSY = false;
     vTaskDelete(NULL);
 }
 
-// --- START FUNCTION ---
 esp_err_t start_can_update_task(void) {
-    TaskHandle_t task_handle;
-    BaseType_t res = xTaskCreatePinnedToCore(
-        ota_task, "ota_can_task", 4096, NULL, 20, &task_handle, 1 
-    );
-    return (res == pdPASS) ? ESP_OK : ESP_FAIL;
+    xTaskCreate(ota_task, "ota_can_task", 4096, NULL, 5, NULL);
+    return ESP_OK;
 }
