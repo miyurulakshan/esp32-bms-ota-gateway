@@ -56,13 +56,11 @@ const char* index_html =
                 "<span>System: <span id='sysState' class='highlight'>Idle</span></span>"
                 "<span>Progress: <span id='sentBytes'>0</span> / <span id='totalBytes'>0</span></span>"
             "</div>"
-            // RESET BUTTON
             "<button class='btn btn-red' id='resetBtn' onclick='resetSystem()'>Reset System</button>"
         "</div>"
     "</div>"
 
     "<script>"
-        // --- 1. HEX TO BYTES ---
         "function hexToBytes(hex) {"
             "if (hex.length % 2 !== 0) throw new Error('Odd hex length');"
             "var bytes = new Uint8Array(hex.length / 2);"
@@ -72,7 +70,6 @@ const char* index_html =
             "return bytes;"
         "}"
 
-        // --- 2. ROBUST SHA-256 ---
         "async function calculateHash(byteArray) {"
             "if (window.crypto && window.crypto.subtle) {"
                 "const hashBuffer = await crypto.subtle.digest('SHA-256', byteArray);"
@@ -188,7 +185,7 @@ const char* index_html =
             "document.getElementById('uploadBtn').disabled = true;"
             "document.getElementById('hexInput').disabled = true;"
             "document.getElementById('fileInput').disabled = true;"
-            "document.getElementById('resetBtn').disabled = true;" // Disable reset during flash
+            "document.getElementById('resetBtn').disabled = true;"
             "document.getElementById('sysState').innerText = 'Starting...';"
             
             "fetch('/api/flash', { method: 'POST' })"
@@ -213,7 +210,7 @@ const char* index_html =
             ".then(r => r.json())"
             ".then(d => {"
                 "alert('System Reset!');"
-                "window.location.reload();" // Simplest way to reset UI is reload
+                "window.location.reload();"
             "}).catch(e => alert('Reset Failed: ' + e));"
         "}"
 
@@ -229,16 +226,36 @@ const char* index_html =
                 "if(pct > 100) pct = 100;"
                 "document.getElementById('progressBar').style.width = pct + '%';"
                 "document.getElementById('progressText').innerText = pct + '%';"
+                
                 "if (d.busy === false && isFlashing) {"
-                    "clearInterval(pollInterval);"
-                    "isFlashing = false;"
-                    "document.getElementById('uploadBtn').disabled = false;"
-                    "document.getElementById('hexInput').disabled = false;"
-                    "document.getElementById('fileInput').disabled = false;"
-                    "document.getElementById('flashBtn').disabled = true;"
-                    "document.getElementById('resetBtn').disabled = false;"
-                    "if(d.status.includes('Success')) alert('Update Complete Successfully!');"
-                    "else alert('Update Failed: ' + d.status);"
+                    "if(d.status.includes('Success')) {"
+                        "clearInterval(pollInterval);"
+                        // --- SUCCESS LOGIC START ---
+                        "document.getElementById('sysState').innerText = 'Finalizing (BMS Finalizing)...';"
+                        "document.getElementById('sysState').style.color = '#00ff88';"
+                        "document.getElementById('progressText').innerText = 'finalizing...';"
+                        
+                        "setTimeout(function() {"
+                            "isFlashing = false;"
+                            "document.getElementById('uploadBtn').disabled = false;"
+                            "document.getElementById('hexInput').disabled = false;"
+                            "document.getElementById('fileInput').disabled = false;"
+                            "document.getElementById('flashBtn').disabled = true;" 
+                            "document.getElementById('resetBtn').disabled = false;"
+                            "document.getElementById('sysState').innerText = 'Update Complete';"
+                            "alert('Update Complete Successfully! BMS is running new firmware.');"
+                        "}, 20000);" // 20 Seconds Delay
+                        // --- SUCCESS LOGIC END ---
+                    "} else {"
+                        "clearInterval(pollInterval);"
+                        "isFlashing = false;"
+                        "document.getElementById('uploadBtn').disabled = false;"
+                        "document.getElementById('hexInput').disabled = false;"
+                        "document.getElementById('fileInput').disabled = false;"
+                        "document.getElementById('flashBtn').disabled = true;"
+                        "document.getElementById('resetBtn').disabled = false;"
+                        "alert('Update Failed: ' + d.status);"
+                    "}"
                 "}"
             "}).catch(e => console.log('Poll error', e));"
         "}"
