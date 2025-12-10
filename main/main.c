@@ -1,3 +1,10 @@
+/*
+Author: Miyuru Lakshan
+Email: miyurulakshan.bc@gmail.com
+Date: 2025-12-10
+*/
+
+
 /* file: main.c */
 #include "nvs_flash.h"
 #include "esp_wifi.h"
