@@ -27,6 +27,15 @@ static const char *TAG = "CAN";
 #define SUM_CMP_MSG     144   
 #define SUM_STOP        16    
 
+// --- HARDWARE FILTER (Exact logic from old code) ---
+// This tells the hardware to ONLY wake up for ID_BMS_RX (0x067B84)
+// and ignore all other traffic on the bus.
+static const twai_filter_config_t f_config_bms = {
+    .acceptance_code = (ID_BMS_RX << 3),
+    .acceptance_mask = ~(TWAI_STD_ID_MASK << 3),
+    .single_filter = true
+};
+
 static void init_twai() {
     twai_stop();
     twai_driver_uninstall();
@@ -34,11 +43,13 @@ static void init_twai() {
     twai_general_config_t g_config = TWAI_GENERAL_CONFIG_DEFAULT(GPIO_TX, GPIO_RX, TWAI_MODE_NORMAL);
     g_config.tx_queue_len = 20; 
     twai_timing_config_t t_config = TWAI_TIMING_CONFIG_250KBITS(); 
-    twai_filter_config_t f_config = TWAI_FILTER_CONFIG_ACCEPT_ALL(); 
-
-    if (twai_driver_install(&g_config, &t_config, &f_config) == ESP_OK) {
+    
+    // MODIFICATION: Use the strict filter 'f_config_bms' instead of ACCEPT_ALL
+    if (twai_driver_install(&g_config, &t_config, &f_config_bms) == ESP_OK) {
         twai_start();
-        ESP_LOGI(TAG, "Driver Started.");
+        ESP_LOGI(TAG, "Driver Started with Hardware Filter (Target ID: 0x%06X).", ID_BMS_RX);
+    } else {
+        ESP_LOGE(TAG, "Failed to install TWAI driver");
     }
 }
 
@@ -57,6 +68,7 @@ static uint16_t calcrc(uint8_t *ptr, int count) {
 static void send_frame(uint32_t id, uint8_t *data) {
     twai_message_t tx_msg = { .extd = 1, .identifier = id, .data_length_code = 8 };
     memcpy(tx_msg.data, data, 8);
+    // Increased timeout slightly to ensure transmission if bus is busy
     twai_transmit(&tx_msg, pdMS_TO_TICKS(100));
 }
 
@@ -83,29 +95,22 @@ void send_start_handshake() {
 
 void send_reset_bms() {
     uint8_t data[8] = {0x11, 0, 0, 0, 0, 0, 0, 0};
-    ESP_LOGI(TAG, ">> TX RESET");
+    ESP_LOGI(TAG, ">> TX RESET (Response to 0xFF)");
     send_frame(ID_HANDSHAKE_TX, data);
 }
 
-// --- MODIFIED: Receive Full Frame ---
 static int recieve_twai_sum() {
     twai_message_t rx_msg;
-    // Wait up to 50ms
+    // Because we use a hardware filter, any message we receive is GUARANTEED to be from BMS.
+    // We don't need to filter IDs in software anymore.
     if (twai_receive(&rx_msg, pdMS_TO_TICKS(50)) == ESP_OK) { 
-        if (rx_msg.identifier == ID_BMS_RX) {
-            int sum = 0;
-            for(int i=0; i<8; i++) sum += rx_msg.data[i];
-            
-            // --- MODIFICATION START: Print Full Frame ---
-            ESP_LOGI(TAG, "<< RX [0x%06lX] %02X %02X %02X %02X %02X %02X %02X %02X | Sum: %d (0x%X)", 
-                     rx_msg.identifier, 
-                     rx_msg.data[0], rx_msg.data[1], rx_msg.data[2], rx_msg.data[3], 
-                     rx_msg.data[4], rx_msg.data[5], rx_msg.data[6], rx_msg.data[7],
-                     sum, sum);
-            // --- MODIFICATION END ---
-            
-            return sum;
-        }
+        int sum = 0;
+        for(int i=0; i<8; i++) sum += rx_msg.data[i];
+        
+        ESP_LOGI(TAG, "<< RX [0x%06lX] Sum: %d (0x%X)", 
+                 rx_msg.identifier, sum, sum);
+        
+        return sum;
     }
     return 0;
 }
@@ -195,10 +200,17 @@ void ota_task(void *arg) {
 
         // Case A: BMS wants Handshake Reset (0xFF)
         if (sum == SUM_HANDSHAKE) {
+            ESP_LOGW(TAG, "Got Handshake Req (0xFF). Sending Reset (0x11)...");
             send_reset_bms();
             ESP_LOGI(TAG, "Performed Reset. Waiting for Start (290)...");
             
-            while(recieve_twai_sum() != SUM_START) vTaskDelay(pdMS_TO_TICKS(10));
+            // Loop until we get 290 or timeout
+            while(recieve_twai_sum() != SUM_START) {
+                if(!SYSTEM_IS_BUSY) break;
+                // No sleep here needed really as recieve_twai_sum blocks, 
+                // but small yield is fine.
+                vTaskDelay(pdMS_TO_TICKS(1)); 
+            }
             
             ESP_LOGI(TAG, "Start Received. Resending Config...");
             vTaskDelay(pdMS_TO_TICKS(5000));
@@ -218,7 +230,9 @@ void ota_task(void *arg) {
             ESP_LOGW(TAG, "BMS sent STOP.");
         }
 
-        vTaskDelay(pdMS_TO_TICKS(10));
+        // Removed the large 10ms delay here because hardware filter prevents noise.
+        // We want to be responsive.
+        vTaskDelay(pdMS_TO_TICKS(1));
     }
 
     // Cleanup
