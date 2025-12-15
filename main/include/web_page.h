@@ -31,7 +31,7 @@ const char* index_html =
 "</head>"
 "<body>"
     "<div class='container'>"
-        "<h1>Vega BMS Updater</h1>"
+        "<h1>BMS-Air</h1>"
         "<div class='card'>"
             "<h2>1. Upload Firmware as txt or paste in the box</h2>"
             "<div class='file-input-wrapper'>"
