@@ -13,7 +13,6 @@
 
 static const char *TAG = "WEB";
 
-// --- DEFINITION OF SHARED VARIABLES ---
 volatile bool SYSTEM_IS_BUSY = false;
 uint8_t *firmware_buffer = NULL;
 size_t firmware_len = 0;
@@ -21,7 +20,6 @@ volatile uint32_t ota_total_size = 0;
 volatile uint32_t ota_sent_bytes = 0;
 char ota_status_msg[32] = "Idle";
 
-// Helper: Hex Char to Int
 uint8_t hex2int(char c) {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'A' && c <= 'F') return c - 'A' + 10; 
@@ -29,13 +27,11 @@ uint8_t hex2int(char c) {
     return 0;
 }
 
-// 1. Root Handler (Serve HTML)
 static esp_err_t root_get_handler(httpd_req_t *req) {
     httpd_resp_send(req, index_html, HTTPD_RESP_USE_STRLEN);
     return ESP_OK;
 }
 
-// 2. Upload Handler (Receive Hex -> Convert to Bin -> Store in RAM)
 static esp_err_t upload_post_handler(httpd_req_t *req) {
     if (SYSTEM_IS_BUSY) {
         httpd_resp_send_500(req);
@@ -52,8 +48,7 @@ static esp_err_t upload_post_handler(httpd_req_t *req) {
     int cur_len = 0;
     int received = 0;
     
-    // Allocate RAM for binary data (approx half the size of Hex string)
-    size_t binary_size = (total_len / 2) + 1; // +1 safety
+    size_t binary_size = (total_len / 2) + 1; 
 
     if (firmware_buffer) free(firmware_buffer);
     firmware_buffer = malloc(binary_size);
@@ -74,14 +69,12 @@ static esp_err_t upload_post_handler(httpd_req_t *req) {
     char high_nibble = 0;
     bool have_high = false;
 
-    // Receive Loop
     while (cur_len < total_len) {
         received = httpd_req_recv(req, chunk, 1024);
         if (received <= 0) break;
 
         for (int i = 0; i < received; i++) {
             char c = chunk[i];
-            // Filter non-hex characters
             if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f'))) continue;
 
             if (!have_high) {
@@ -99,11 +92,10 @@ static esp_err_t upload_post_handler(httpd_req_t *req) {
 
     firmware_len = binary_idx;
     ota_total_size = firmware_len;
-    ota_sent_bytes = 0; // Reset sent counter on new upload
+    ota_sent_bytes = 0; // [FIX] Reset progress on upload
     
     ESP_LOGI(TAG, "Firmware Loaded into RAM. Size: %d bytes", firmware_len);
 
-    // Verify Hash
     unsigned char local_hash_bin[32];
     mbedtls_sha256(firmware_buffer, firmware_len, local_hash_bin, 0);
     
@@ -125,7 +117,6 @@ static esp_err_t upload_post_handler(httpd_req_t *req) {
     }
 }
 
-// 3. Flash Handler (Start CAN Task)
 static esp_err_t flash_post_handler(httpd_req_t *req) {
     if (!firmware_buffer || firmware_len == 0) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "No Firmware");
@@ -138,14 +129,13 @@ static esp_err_t flash_post_handler(httpd_req_t *req) {
     }
 
     SYSTEM_IS_BUSY = true;
-    start_can_update_task(); // Calls the function in can_manager.c
+    start_can_update_task(); 
 
     httpd_resp_set_type(req, "application/json");
     httpd_resp_send(req, "{\"status\": \"started\"}", HTTPD_RESP_USE_STRLEN);
     return ESP_OK;
 }
 
-// 4. Status Handler (Poll Progress)
 static esp_err_t status_get_handler(httpd_req_t *req) {
     char resp[128];
     snprintf(resp, 128, "{\"busy\": %s, \"status\": \"%s\", \"sent\": %ld, \"total\": %ld}",
@@ -155,12 +145,11 @@ static esp_err_t status_get_handler(httpd_req_t *req) {
     return ESP_OK;
 }
 
-// 5. Reset Handler
 static esp_err_t reset_post_handler(httpd_req_t *req) {
     if(firmware_buffer) { free(firmware_buffer); firmware_buffer = NULL; }
     firmware_len = 0;
-    ota_total_size = 0; // FIX: Reset total size
-    ota_sent_bytes = 0; // FIX: Reset sent bytes
+    ota_total_size = 0; // [FIX] Reset Total
+    ota_sent_bytes = 0; // [FIX] Reset Sent
     SYSTEM_IS_BUSY = false;
     strcpy(ota_status_msg, "Idle");
     httpd_resp_set_type(req, "application/json");
@@ -168,7 +157,6 @@ static esp_err_t reset_post_handler(httpd_req_t *req) {
     return ESP_OK;
 }
 
-// Register Handlers
 httpd_handle_t start_webserver(void) {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 8192;

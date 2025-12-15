@@ -25,11 +25,10 @@ static const char *TAG = "CAN";
 #define SUM_ONGOING     8     
 #define SUM_REQ_MSG     136   
 #define SUM_CMP_MSG     144   
+#define SUM_COMPLETE    128   // [FIX] Added Success Code (0x10 * 8)
 #define SUM_STOP        16    
 
-// --- HARDWARE FILTER (Exact logic from old code) ---
-// This tells the hardware to ONLY wake up for ID_BMS_RX (0x067B84)
-// and ignore all other traffic on the bus.
+// --- HARDWARE FILTER ---
 static const twai_filter_config_t f_config_bms = {
     .acceptance_code = (ID_BMS_RX << 3),
     .acceptance_mask = ~(TWAI_STD_ID_MASK << 3),
@@ -44,7 +43,6 @@ static void init_twai() {
     g_config.tx_queue_len = 20; 
     twai_timing_config_t t_config = TWAI_TIMING_CONFIG_250KBITS(); 
     
-    // MODIFICATION: Use the strict filter 'f_config_bms' instead of ACCEPT_ALL
     if (twai_driver_install(&g_config, &t_config, &f_config_bms) == ESP_OK) {
         twai_start();
         ESP_LOGI(TAG, "Driver Started with Hardware Filter (Target ID: 0x%06X).", ID_BMS_RX);
@@ -68,7 +66,6 @@ static uint16_t calcrc(uint8_t *ptr, int count) {
 static void send_frame(uint32_t id, uint8_t *data) {
     twai_message_t tx_msg = { .extd = 1, .identifier = id, .data_length_code = 8 };
     memcpy(tx_msg.data, data, 8);
-    // Increased timeout slightly to ensure transmission if bus is busy
     twai_transmit(&tx_msg, pdMS_TO_TICKS(100));
 }
 
@@ -101,8 +98,6 @@ void send_reset_bms() {
 
 static int recieve_twai_sum() {
     twai_message_t rx_msg;
-    // Because we use a hardware filter, any message we receive is GUARANTEED to be from BMS.
-    // We don't need to filter IDs in software anymore.
     if (twai_receive(&rx_msg, pdMS_TO_TICKS(50)) == ESP_OK) { 
         int sum = 0;
         for(int i=0; i<8; i++) sum += rx_msg.data[i];
@@ -145,7 +140,6 @@ void run_flashing_loop() {
             int rem = firmware_len - ota_sent_bytes;
             int len = (rem > 6) ? 6 : rem;
 
-            // Load Payload
             chunk[0] = firmware_buffer[ota_sent_bytes];
             chunk[1] = firmware_buffer[ota_sent_bytes+1];
             chunk[2] = firmware_buffer[ota_sent_bytes+2];
@@ -153,7 +147,6 @@ void run_flashing_loop() {
             chunk[4] = firmware_buffer[ota_sent_bytes+4];
             chunk[5] = firmware_buffer[ota_sent_bytes+5];
 
-            // CRC
             uint16_t crc = calcrc(chunk, 6);
             chunk[6] = crc & 0xFF; 
             chunk[7] = crc >> 8;
@@ -165,12 +158,25 @@ void run_flashing_loop() {
         }
         ESP_LOGI(TAG, "Progress: %ld / %d", ota_sent_bytes, firmware_len);
 
-        // 3. Wait for Complete (0x90)
+        // 3. Wait for Complete (0x90 OR 0x10)
+        // [FIX] Updated to break on success (128)
         timeout = 0;
-        while (recieve_twai_sum() != SUM_CMP_MSG) {
+        while (1) {
+             int s = recieve_twai_sum();
+             
+             if (s == SUM_CMP_MSG) {
+                 break; // Normal Ack (144), continue loop
+             }
+             
+             if (s == SUM_COMPLETE) {
+                 ESP_LOGW(TAG, "Got COMPLETE (128) - Finishing Update!");
+                 ota_sent_bytes = firmware_len; // Force loop exit
+                 break;
+             }
+
              timeout++;
              if(timeout > 200) { 
-                 ESP_LOGW(TAG, "Waiting for Ack (0x90)...");
+                 ESP_LOGW(TAG, "Waiting for Ack...");
                  timeout = 0;
              }
         }
@@ -184,31 +190,25 @@ void ota_task(void *arg) {
     init_twai();
     strcpy(ota_status_msg, "Initializing...");
 
-    // 1. Initial Blind Sequence 
     ESP_LOGI(TAG, "Blind Init Sequence...");
     vTaskDelay(pdMS_TO_TICKS(5000));
     send_start_cmd();
     send_size();
     send_start_handshake();
 
-    // 2. Dispatch Loop 
     ESP_LOGI(TAG, "Waiting for BMS Response...");
     
     int sum = 0;
     while (SYSTEM_IS_BUSY) {
         sum = recieve_twai_sum();
 
-        // Case A: BMS wants Handshake Reset (0xFF)
         if (sum == SUM_HANDSHAKE) {
             ESP_LOGW(TAG, "Got Handshake Req (0xFF). Sending Reset (0x11)...");
             send_reset_bms();
             ESP_LOGI(TAG, "Performed Reset. Waiting for Start (290)...");
             
-            // Loop until we get 290 or timeout
             while(recieve_twai_sum() != SUM_START) {
                 if(!SYSTEM_IS_BUSY) break;
-                // No sleep here needed really as recieve_twai_sum blocks, 
-                // but small yield is fine.
                 vTaskDelay(pdMS_TO_TICKS(1)); 
             }
             
@@ -216,26 +216,18 @@ void ota_task(void *arg) {
             vTaskDelay(pdMS_TO_TICKS(5000));
             send_start_cmd();
             send_size();
-            ESP_LOGI(TAG, "Config Resent. Waiting for Ready...");
         }
-        
-        // Case B: BMS is Ready (0x08 or 0x88)
         else if (sum == SUM_ONGOING || sum == SUM_REQ_MSG) {
             run_flashing_loop();
-            break; // Done
+            break; 
         }
-        
-        // Case C: Stopped
         else if (sum == SUM_STOP) {
             ESP_LOGW(TAG, "BMS sent STOP.");
         }
 
-        // Removed the large 10ms delay here because hardware filter prevents noise.
-        // We want to be responsive.
         vTaskDelay(pdMS_TO_TICKS(1));
     }
 
-    // Cleanup
     twai_stop();
     twai_driver_uninstall();
     if (firmware_buffer) { free(firmware_buffer); firmware_buffer = NULL; }

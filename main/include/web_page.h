@@ -280,9 +280,9 @@ const char* index_html =
                             "document.getElementById('flashBtn').disabled = true;" 
                             "document.getElementById('resetBtn').disabled = false;"
                             "document.getElementById('sysState').innerText = 'Completed';"
-                            "document.getElementById('progressText').innerText = 'Completed';" // Added Line
+                            "document.getElementById('progressText').innerText = 'Completed';"
                             "alert('Update Complete Successfully! BMS is running new firmware.');"
-                        "}, 10000);" // 10 Seconds Delay
+                        "}, 15000);" // 15 Seconds Delay
                         // --- SUCCESS LOGIC END ---
                     "} else {"
                         "clearInterval(pollInterval);"
