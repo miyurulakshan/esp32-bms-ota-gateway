@@ -8,8 +8,8 @@
 #include "mbedtls/sha256.h"
 
 #include "app_shared.h" 
-#include "web_page.h"     // Contains your HTML string
-#include "can_manager.h"  // To start the CAN task
+#include "web_page.h"     
+#include "can_manager.h"  
 
 static const char *TAG = "WEB";
 
@@ -99,6 +99,7 @@ static esp_err_t upload_post_handler(httpd_req_t *req) {
 
     firmware_len = binary_idx;
     ota_total_size = firmware_len;
+    ota_sent_bytes = 0; // Reset sent counter on new upload
     
     ESP_LOGI(TAG, "Firmware Loaded into RAM. Size: %d bytes", firmware_len);
 
@@ -158,6 +159,8 @@ static esp_err_t status_get_handler(httpd_req_t *req) {
 static esp_err_t reset_post_handler(httpd_req_t *req) {
     if(firmware_buffer) { free(firmware_buffer); firmware_buffer = NULL; }
     firmware_len = 0;
+    ota_total_size = 0; // FIX: Reset total size
+    ota_sent_bytes = 0; // FIX: Reset sent bytes
     SYSTEM_IS_BUSY = false;
     strcpy(ota_status_msg, "Idle");
     httpd_resp_set_type(req, "application/json");

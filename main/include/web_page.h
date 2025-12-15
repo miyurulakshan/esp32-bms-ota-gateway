@@ -61,6 +61,41 @@ const char* index_html =
     "</div>"
 
     "<script>"
+        "window.onload = function() {"
+            "fetch('/api/status')"
+            ".then(r => r.json())"
+            ".then(d => {"
+                "document.getElementById('ramSize').innerText = d.total;"
+                "document.getElementById('totalBytes').innerText = d.total;"
+                "document.getElementById('sentBytes').innerText = d.sent;"
+                "document.getElementById('sysState').innerText = d.status;"
+                
+                "let pct = 0;"
+                "if(d.total > 0) pct = Math.round((d.sent / d.total) * 100);"
+                "if(pct > 100) pct = 100;"
+                "document.getElementById('progressBar').style.width = pct + '%';"
+                "document.getElementById('progressText').innerText = pct + '%';"
+
+                "if (d.total > 0 && !d.busy) {"
+                    "document.getElementById('flashBtn').disabled = false;"
+                    "document.getElementById('uploadStatus').innerText = 'Ready (Restored)';"
+                "}"
+
+                "if (d.busy) {"
+                    "isFlashing = true;"
+                    "document.getElementById('uploadStatus').innerText = 'Restored (Busy)';"
+                    "document.getElementById('flashBtn').disabled = true;"
+                    "document.getElementById('uploadBtn').disabled = true;"
+                    "document.getElementById('hexInput').disabled = true;"
+                    "document.getElementById('fileInput').disabled = true;"
+                    "document.getElementById('resetBtn').disabled = true;"
+
+                    "if(pollInterval) clearInterval(pollInterval);"
+                    "pollInterval = setInterval(pollStatus, 500);" 
+                "}"
+            "}).catch(e => console.log('Init error:', e));"
+        "};"
+
         "function hexToBytes(hex) {"
             "if (hex.length % 2 !== 0) throw new Error('Odd hex length');"
             "var bytes = new Uint8Array(hex.length / 2);"
@@ -209,6 +244,8 @@ const char* index_html =
             "fetch('/api/reset', { method: 'POST' })"
             ".then(r => r.json())"
             ".then(d => {"
+                "document.getElementById('hexInput').value = '';"
+                "document.getElementById('fileInput').value = '';"
                 "alert('System Reset!');"
                 "window.location.reload();"
             "}).catch(e => alert('Reset Failed: ' + e));"
@@ -231,9 +268,9 @@ const char* index_html =
                     "if(d.status.includes('Success')) {"
                         "clearInterval(pollInterval);"
                         // --- SUCCESS LOGIC START ---
-                        "document.getElementById('sysState').innerText = 'Finalizing (BMS Finalizing)...';"
+                        "document.getElementById('sysState').innerText = 'Finalizing...';"
                         "document.getElementById('sysState').style.color = '#00ff88';"
-                        "document.getElementById('progressText').innerText = 'finalizing...';"
+                        "document.getElementById('progressText').innerText = 'Finalizing...';"
                         
                         "setTimeout(function() {"
                             "isFlashing = false;"
@@ -242,9 +279,10 @@ const char* index_html =
                             "document.getElementById('fileInput').disabled = false;"
                             "document.getElementById('flashBtn').disabled = true;" 
                             "document.getElementById('resetBtn').disabled = false;"
-                            "document.getElementById('sysState').innerText = 'Update Complete';"
+                            "document.getElementById('sysState').innerText = 'Completed';"
+                            "document.getElementById('progressText').innerText = 'Completed';" // Added Line
                             "alert('Update Complete Successfully! BMS is running new firmware.');"
-                        "}, 20000);" // 20 Seconds Delay
+                        "}, 10000);" // 10 Seconds Delay
                         // --- SUCCESS LOGIC END ---
                     "} else {"
                         "clearInterval(pollInterval);"
