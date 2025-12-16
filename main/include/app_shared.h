@@ -26,4 +26,7 @@ extern volatile uint32_t ota_sent_bytes;
 // Status message to display on Web UI
 extern char ota_status_msg[32];
 
+// [NEW] Shared Status Code for Stepper UI (16=Wait, 40=Backup, 128=Success)
+extern volatile int bms_status_code; 
+
 #endif // APP_SHARED_H

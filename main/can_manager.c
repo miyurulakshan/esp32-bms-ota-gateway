@@ -25,7 +25,7 @@ static const char *TAG = "CAN";
 #define SUM_ONGOING     8     
 #define SUM_REQ_MSG     136   
 #define SUM_CMP_MSG     144   
-#define SUM_COMPLETE    128   // [FIX] Added Success Code (0x10 * 8)
+#define SUM_COMPLETE    128   
 #define SUM_STOP        16    
 
 // --- HARDWARE FILTER ---
@@ -34,6 +34,9 @@ static const twai_filter_config_t f_config_bms = {
     .acceptance_mask = ~(TWAI_STD_ID_MASK << 3),
     .single_filter = true
 };
+
+// State variable to track the "02" sequence
+static bool waiting_for_confirmation = false;
 
 static void init_twai() {
     twai_stop();
@@ -102,15 +105,56 @@ static int recieve_twai_sum() {
         int sum = 0;
         for(int i=0; i<8; i++) sum += rx_msg.data[i];
         
-        ESP_LOGI(TAG, "<< RX [0x%06lX] Sum: %d (0x%X)", 
-                 rx_msg.identifier, sum, sum);
+        ESP_LOGI(TAG, "<< RX [0x%06lX] Sum: %d", rx_msg.identifier, sum);
+
+        if (rx_msg.identifier == ID_BMS_RX) {
+            
+            // --- [UPDATED LOGIC] Handle 02 -> (05 OR 01) ---
+            
+            // Case A: We are currently "holding breath" after seeing 02
+            if (waiting_for_confirmation) {
+                
+                if (sum == 40) { 
+                    // Got 05 (40) -> VERIFIED SUCCESS
+                    bms_status_code = 40; 
+                    waiting_for_confirmation = false; 
+                    ESP_LOGI(TAG, ">> Flash Verified (05)");
+                } 
+                else if (sum == 8) { 
+                    // Got 01 (8) -> SAFE / IGNORE
+                    // Do NOT set status to 40 (Success).
+                    // Do NOT set status to 50 (Error).
+                    // Just reset the flag and pretend nothing happened.
+                    waiting_for_confirmation = false;
+                    bms_status_code = 0; // Clear the "Wait" status so UI relaxes
+                    ESP_LOGI(TAG, ">> Safe Signal (01) - Ignoring Error Check");
+                }
+                else if (sum != 0) { 
+                    // Got something else -> ERROR
+                    bms_status_code = 50; 
+                    waiting_for_confirmation = false;
+                    ESP_LOGE(TAG, ">> Flash Verification FAILED (Got %d)", sum);
+                }
+            }
+            
+            // Case B: New sequence start
+            else {
+                if (sum == 16) { 
+                    // Saw 02. Ambiguous. Start waiting.
+                    bms_status_code = 16;
+                    waiting_for_confirmation = true; 
+                }
+                else if (sum == 72) { bms_status_code = 72; }  // 09 (Backup Error)
+                else if (sum == 128) { bms_status_code = 128; } // 10 (Success)
+            }
+        }
         
         return sum;
     }
     return 0;
 }
 
-// --- STATE MACHINE LOGIC ---
+// --- LOGIC ---
 
 void run_flashing_loop() {
     ESP_LOGI(TAG, "--- ENTERING FLASH MODE ---");
@@ -119,10 +163,13 @@ void run_flashing_loop() {
 
     while (ota_sent_bytes < firmware_len) {
         
-        // 1. Wait for Request (0x88)
+        // 1. Wait for Request
         int timeout = 0;
         if (ota_sent_bytes > 0) {
             while (recieve_twai_sum() != SUM_REQ_MSG) {
+                // [FIX] Break instantly if Flash Error (50) or Backup Error (72) detected
+                if (bms_status_code == 50 || bms_status_code == 72) return;
+
                 timeout++;
                 if(timeout > 200) { 
                      ESP_LOGW(TAG, "Waiting for Request (0x88)...");
@@ -153,42 +200,39 @@ void run_flashing_loop() {
 
             send_frame(ID_DATA_TX, chunk); 
             ota_sent_bytes += len;
-            
             vTaskDelay(pdMS_TO_TICKS(2));
         }
         ESP_LOGI(TAG, "Progress: %ld / %d", ota_sent_bytes, firmware_len);
 
-        // 3. Wait for Complete (0x90 OR 0x10)
-        // [FIX] Updated to break on success (128)
+        // 3. Wait for Ack
         timeout = 0;
         while (1) {
              int s = recieve_twai_sum();
              
-             if (s == SUM_CMP_MSG) {
-                 break; // Normal Ack (144), continue loop
-             }
+             // [FIX] Break instantly if Error detected
+             if (bms_status_code == 50 || bms_status_code == 72) return;
+             
+             if (s == SUM_CMP_MSG) break; 
              
              if (s == SUM_COMPLETE) {
-                 ESP_LOGW(TAG, "Got COMPLETE (128) - Finishing Update!");
-                 ota_sent_bytes = firmware_len; // Force loop exit
+                 ota_sent_bytes = firmware_len; 
                  break;
              }
 
              timeout++;
-             if(timeout > 200) { 
-                 ESP_LOGW(TAG, "Waiting for Ack...");
-                 timeout = 0;
-             }
+             if(timeout > 200) { timeout = 0; }
         }
     }
-
-    strcpy(ota_status_msg, "Success!");
-    ESP_LOGI(TAG, "✅ FLASHING COMPLETE");
+    ESP_LOGI(TAG, "✅ FLASHING LOOP COMPLETE");
 }
 
 void ota_task(void *arg) {
     init_twai();
     strcpy(ota_status_msg, "Initializing...");
+    bms_status_code = 0; 
+    waiting_for_confirmation = false; 
+    
+    bool flash_done = false;
 
     ESP_LOGI(TAG, "Blind Init Sequence...");
     vTaskDelay(pdMS_TO_TICKS(5000));
@@ -202,27 +246,30 @@ void ota_task(void *arg) {
     while (SYSTEM_IS_BUSY) {
         sum = recieve_twai_sum();
 
-        if (sum == SUM_HANDSHAKE) {
-            ESP_LOGW(TAG, "Got Handshake Req (0xFF). Sending Reset (0x11)...");
+        if (sum == SUM_HANDSHAKE && !flash_done) {
             send_reset_bms();
-            ESP_LOGI(TAG, "Performed Reset. Waiting for Start (290)...");
-            
             while(recieve_twai_sum() != SUM_START) {
                 if(!SYSTEM_IS_BUSY) break;
                 vTaskDelay(pdMS_TO_TICKS(1)); 
             }
-            
-            ESP_LOGI(TAG, "Start Received. Resending Config...");
             vTaskDelay(pdMS_TO_TICKS(5000));
             send_start_cmd();
             send_size();
         }
-        else if (sum == SUM_ONGOING || sum == SUM_REQ_MSG) {
+        else if ((sum == SUM_ONGOING || sum == SUM_REQ_MSG) && !flash_done) {
             run_flashing_loop();
+            flash_done = true; 
+            strcpy(ota_status_msg, "Verifying...");
+        }
+        
+        // [NEW] Exit Logic
+        if (bms_status_code == 128) {
+            strcpy(ota_status_msg, "Success!");
             break; 
         }
-        else if (sum == SUM_STOP) {
-            ESP_LOGW(TAG, "BMS sent STOP.");
+        if (bms_status_code == 50 || bms_status_code == 72) {
+            strcpy(ota_status_msg, "Error!");
+            break;
         }
 
         vTaskDelay(pdMS_TO_TICKS(1));

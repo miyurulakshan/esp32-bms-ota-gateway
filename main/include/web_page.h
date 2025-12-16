@@ -7,6 +7,7 @@ const char* index_html =
 "<!DOCTYPE html>"
 "<html>"
 "<head>"
+    "<meta charset='UTF-8'>"
     "<meta name='viewport' content='width=device-width, initial-scale=1'>"
     "<title>ESP32 BMS Flasher</title>"
     "<style>"
@@ -29,6 +30,28 @@ const char* index_html =
         ".progress-text { position: absolute; width: 100%; height: 100%; top: 0; left: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: bold; mix-blend-mode: difference; }"
         ".status-row { display: flex; justify-content: space-between; margin-top: 10px; font-family: monospace; color: #aaa; font-size: 14px; }"
         ".highlight { color: #00ff88; }"
+
+        /* --- STEPPER CSS --- */
+        "#bms-stepper { display: flex; align-items: center; justify-content: center; padding: 15px; background: #2a2a3a; border-radius: 8px; margin-bottom: 15px; border: 1px solid #444; }"
+        
+        ".step-item { display: flex; align-items: center; opacity: 0.4; transition: 0.4s; }"
+        ".step-circle { width: 35px; height: 35px; border-radius: 50%; background: #555; display: flex; align-items: center; justify-content: center; margin-right: 10px; font-weight: bold; }"
+        ".step-text { display: flex; flex-direction: column; }"
+        ".step-title { font-size: 13px; font-weight: bold; color: #ddd; }"
+        ".step-status { font-size: 11px; color: #aaa; }"
+        ".step-line { flex: 1; height: 3px; background: #555; margin: 0 15px; max-width: 60px; transition: 0.4s; }"
+        
+        ".step-item.active { opacity: 1; }"
+        ".step-item.active .step-circle { background: #007bff; box-shadow: 0 0 8px #007bff; color: white; }"
+        ".step-item.active .step-status { color: #007bff; }"
+        
+        ".step-item.success { opacity: 1; }"
+        ".step-item.success .step-circle { background: #00ff88; color: #000; }"
+        ".step-item.success .step-status { color: #00ff88; }"
+        
+        ".step-item.error { opacity: 1; }"
+        ".step-item.error .step-circle { background: #ff4444; color: white; }"
+        ".step-item.error .step-status { color: #ff4444; }"
     "</style>"
 "</head>"
 "<body>"
@@ -49,6 +72,21 @@ const char* index_html =
         "<div class='card'>"
             "<h2>2. Update the BMS</h2>"
             "<p style='color:#888; font-size: 13px; margin-bottom: 10px;'>Ensure CAN bus is connected before starting.</p>"
+            
+            /* --- STEPPER HTML --- */
+            "<div id='bms-stepper'>"
+                "<div class='step-item' id='step1'>"
+                    "<div class='step-circle'>1</div>"
+                    "<div class='step-text'><div class='step-title'>Flashing</div><div class='step-status'>Waiting...</div></div>"
+                "</div>"
+                "<div class='step-line' id='stepLine'></div>"
+                "<div class='step-item' id='step2'>"
+                    "<div class='step-circle'>2</div>"
+                    "<div class='step-text'><div class='step-title'>Backup</div><div class='step-status'>Pending</div></div>"
+                "</div>"
+            "</div>"
+            /* -------------------- */
+
             "<button class='btn' id='flashBtn' onclick='startFlash()' disabled>Start Update</button>"
             "<div class='progress-bg'>"
                 "<div id='progressBar' class='progress-fill'></div>"
@@ -91,12 +129,27 @@ const char* index_html =
                     "document.getElementById('hexInput').disabled = true;"
                     "document.getElementById('fileInput').disabled = true;"
                     "document.getElementById('resetBtn').disabled = true;"
-
+                    
                     "if(pollInterval) clearInterval(pollInterval);"
                     "pollInterval = setInterval(pollStatus, 500);" 
                 "}"
             "}).catch(e => console.log('Init error:', e));"
         "};"
+
+        "function updateStepUI(stepId, state, text) {"
+             "let el = document.getElementById(stepId);"
+             "if(!el) return;"
+             "el.classList.remove('active', 'success', 'error');"
+             "if(state) el.classList.add(state);"
+             "let statusEl = el.querySelector('.step-status');"
+             "if(statusEl) statusEl.innerText = text;"
+             
+             "let circle = el.querySelector('.step-circle');"
+             "if(state==='success') circle.innerHTML = '&#10003;';" 
+             "else if(state==='error') circle.innerHTML = '&#10005;';" 
+             "else if(stepId==='step1') circle.innerHTML = '1';"
+             "else if(stepId==='step2') circle.innerHTML = '2';"
+        "}"
 
         "function hexToBytes(hex) {"
             "if (hex.length % 2 !== 0) throw new Error('Odd hex length');"
@@ -225,6 +278,11 @@ const char* index_html =
             "document.getElementById('resetBtn').disabled = true;"
             "document.getElementById('sysState').innerText = 'Starting...';"
             
+            /* Reset Stepper */
+            "updateStepUI('step1', 'active', 'Flashing...');"
+            "updateStepUI('step2', '', 'Pending');"
+            "document.getElementById('stepLine').style.background = '#555';"
+            
             "fetch('/api/flash', { method: 'POST' })"
             ".then(r => { if(r.ok) return r.json(); throw new Error('Busy'); })"
             ".then(d => {"
@@ -265,27 +323,42 @@ const char* index_html =
                 "if(pct > 100) pct = 100;"
                 "document.getElementById('progressBar').style.width = pct + '%';"
                 "document.getElementById('progressText').innerText = pct + '%';"
+
+                /* --- [UPDATED] STATUS CODES (16, 40, 50, 72, 128) --- */
+                "if (d.code === 16) { updateStepUI('step1', 'active', 'Verifying...'); }"
+                "else if (d.code === 40) { "
+                    "updateStepUI('step1', 'success', 'Flash Verified');"
+                    "updateStepUI('step2', 'active', 'Writing Backup...');"
+                    "document.getElementById('stepLine').style.background = '#00ff88';"
+                "}"
+                /* [NEW] Handle Flash Error (50) */
+                "else if (d.code === 50) { updateStepUI('step1', 'error', 'Flash Corrupted'); }"
+                "else if (d.code === 72) { updateStepUI('step2', 'error', 'Error - Rolling Back'); }"
+                "else if (d.code === 128) { "
+                    "updateStepUI('step1', 'success', 'Flash Verified');"
+                    "updateStepUI('step2', 'success', 'Complete');"
+                    "document.getElementById('stepLine').style.background = '#00ff88';"
+                "}"
                 
                 "if (d.busy === false && isFlashing) {"
                     "if(d.status.includes('Success')) {"
                         "clearInterval(pollInterval);"
-                        // --- SUCCESS LOGIC START ---
-                        "document.getElementById('sysState').innerText = 'Finalizing...';"
-                        "document.getElementById('sysState').style.color = '#00ff88';"
-                        "document.getElementById('progressText').innerText = 'Finalizing...';"
                         
-                        "setTimeout(function() {"
-                            "isFlashing = false;"
-                            "document.getElementById('uploadBtn').disabled = false;"
-                            "document.getElementById('hexInput').disabled = false;"
-                            "document.getElementById('fileInput').disabled = false;"
-                            "document.getElementById('flashBtn').disabled = true;" 
-                            "document.getElementById('resetBtn').disabled = false;"
-                            "document.getElementById('sysState').innerText = 'Completed';"
-                            "document.getElementById('progressText').innerText = 'Completed';"
-                            "alert('Update Complete Successfully! BMS is running new firmware.');"
-                        "}, 15000);" // 15 Seconds Delay
-                        // --- SUCCESS LOGIC END ---
+                        "document.getElementById('sysState').innerText = 'Completed';"
+                        "document.getElementById('sysState').style.color = '#00ff88';"
+                        "document.getElementById('progressText').innerText = '100%';"
+                        
+                        "isFlashing = false;"
+                        "document.getElementById('uploadBtn').disabled = false;"
+                        "document.getElementById('hexInput').disabled = false;"
+                        "document.getElementById('fileInput').disabled = false;"
+                        "document.getElementById('resetBtn').disabled = false;"
+                        
+                        "updateStepUI('step1', 'success', 'Verified');"
+                        "updateStepUI('step2', 'success', 'Complete');"
+                        "document.getElementById('stepLine').style.background = '#00ff88';"
+
+                        "alert('Update Complete Successfully! BMS is running new firmware.');"
                     "} else {"
                         "clearInterval(pollInterval);"
                         "isFlashing = false;"

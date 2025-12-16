@@ -20,6 +20,9 @@ volatile uint32_t ota_total_size = 0;
 volatile uint32_t ota_sent_bytes = 0;
 char ota_status_msg[32] = "Idle";
 
+// [NEW] Initialize the shared status code
+volatile int bms_status_code = 0;
+
 uint8_t hex2int(char c) {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'A' && c <= 'F') return c - 'A' + 10; 
@@ -47,7 +50,6 @@ static esp_err_t upload_post_handler(httpd_req_t *req) {
     int total_len = req->content_len;
     int cur_len = 0;
     int received = 0;
-    
     size_t binary_size = (total_len / 2) + 1; 
 
     if (firmware_buffer) free(firmware_buffer);
@@ -92,7 +94,8 @@ static esp_err_t upload_post_handler(httpd_req_t *req) {
 
     firmware_len = binary_idx;
     ota_total_size = firmware_len;
-    ota_sent_bytes = 0; // [FIX] Reset progress on upload
+    ota_sent_bytes = 0; 
+    bms_status_code = 0; // Reset Status Code
     
     ESP_LOGI(TAG, "Firmware Loaded into RAM. Size: %d bytes", firmware_len);
 
@@ -137,9 +140,10 @@ static esp_err_t flash_post_handler(httpd_req_t *req) {
 }
 
 static esp_err_t status_get_handler(httpd_req_t *req) {
-    char resp[128];
-    snprintf(resp, 128, "{\"busy\": %s, \"status\": \"%s\", \"sent\": %ld, \"total\": %ld}",
-             SYSTEM_IS_BUSY ? "true" : "false", ota_status_msg, ota_sent_bytes, ota_total_size);
+    char resp[150];
+    // [NEW] Added "code": %d to pass the BMS status to JS
+    snprintf(resp, 150, "{\"busy\": %s, \"status\": \"%s\", \"sent\": %ld, \"total\": %ld, \"code\": %d}",
+             SYSTEM_IS_BUSY ? "true" : "false", ota_status_msg, ota_sent_bytes, ota_total_size, bms_status_code);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_send(req, resp, strlen(resp));
     return ESP_OK;
@@ -148,8 +152,9 @@ static esp_err_t status_get_handler(httpd_req_t *req) {
 static esp_err_t reset_post_handler(httpd_req_t *req) {
     if(firmware_buffer) { free(firmware_buffer); firmware_buffer = NULL; }
     firmware_len = 0;
-    ota_total_size = 0; // [FIX] Reset Total
-    ota_sent_bytes = 0; // [FIX] Reset Sent
+    ota_total_size = 0; 
+    ota_sent_bytes = 0; 
+    bms_status_code = 0; // Reset UI
     SYSTEM_IS_BUSY = false;
     strcpy(ota_status_msg, "Idle");
     httpd_resp_set_type(req, "application/json");
