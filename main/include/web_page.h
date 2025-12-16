@@ -1,7 +1,7 @@
 #ifndef WEB_PAGE_H
 #define WEB_PAGE_H
 
-//HTML Page
+//HTML Page for the eps32 AP
 
 const char* index_html = 
 "<!DOCTYPE html>"
