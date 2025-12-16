@@ -1,6 +1,8 @@
 #ifndef WEB_PAGE_H
 #define WEB_PAGE_H
 
+//HTML Page
+
 const char* index_html = 
 "<!DOCTYPE html>"
 "<html>"
