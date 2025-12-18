@@ -1,7 +1,8 @@
+/* file: web_page.h */
 #ifndef WEB_PAGE_H
 #define WEB_PAGE_H
 
-//HTML Page for the eps32 AP
+//HTML Page for the esp32 AP
 
 const char* index_html = 
 "<!DOCTYPE html>"
@@ -214,7 +215,7 @@ const char* index_html =
             "let reader = new FileReader();"
             "reader.onload = function(e) {"
                 "document.getElementById('hexInput').value = e.target.result;"
-                "alert('File loaded! Click Upload & Verify to proceed.');"
+                /* REMOVED ALERT */
             "};"
             "reader.readAsText(file);"
         "});"
@@ -255,7 +256,7 @@ const char* index_html =
                         "document.getElementById('flashBtn').disabled = false;"
                         "document.getElementById('uploadBtn').disabled = false;"
                         "document.getElementById('totalBytes').innerText = d.size;"
-                        "alert('Integrity Check PASSED! Firmware loaded into RAM.');"
+                        /* REMOVED ALERT */
                     "}).catch(e => {"
                         "document.getElementById('uploadStatus').innerText = 'Error';"
                         "document.getElementById('uploadBtn').disabled = false;"
@@ -269,7 +270,7 @@ const char* index_html =
         "}"
 
         "function startFlash() {"
-            "if(!confirm('Start BMS Update? Do not power off.')) return;"
+            /* REMOVED CONFIRM DIALOG */
             "isFlashing = true;"
             "document.getElementById('flashBtn').disabled = true;"
             "document.getElementById('uploadBtn').disabled = true;"
@@ -300,13 +301,13 @@ const char* index_html =
         "}"
 
         "function resetSystem() {"
-            "if(!confirm('Reset System and Clear Buffer?')) return;"
+            /* REMOVED CONFIRM DIALOG */
             "fetch('/api/reset', { method: 'POST' })"
             ".then(r => r.json())"
             ".then(d => {"
                 "document.getElementById('hexInput').value = '';"
                 "document.getElementById('fileInput').value = '';"
-                "alert('System Reset!');"
+                /* REMOVED ALERT */
                 "window.location.reload();"
             "}).catch(e => alert('Reset Failed: ' + e));"
         "}"
@@ -330,6 +331,8 @@ const char* index_html =
                     "updateStepUI('step1', 'success', 'Flash Verified');"
                     "updateStepUI('step2', 'active', 'Writing Backup...');"
                     "document.getElementById('stepLine').style.background = '#00ff88';"
+                    /* [CHANGED] Unlock reset immediately after flashing verification */
+                    "document.getElementById('resetBtn').disabled = false;" 
                 "}"
                 /* [NEW] Handle Flash Error (50) */
                 "else if (d.code === 50) { updateStepUI('step1', 'error', 'Flash Corrupted'); }"
@@ -358,7 +361,7 @@ const char* index_html =
                         "updateStepUI('step2', 'success', 'Complete');"
                         "document.getElementById('stepLine').style.background = '#00ff88';"
 
-                        "alert('Update Complete Successfully! BMS is running new firmware.');"
+                        /* REMOVED ALERT */
                     "} else {"
                         "clearInterval(pollInterval);"
                         "isFlashing = false;"
