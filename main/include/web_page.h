@@ -2,8 +2,6 @@
 #ifndef WEB_PAGE_H
 #define WEB_PAGE_H
 
-//HTML Page for the esp32 AP
-
 const char* index_html = 
 "<!DOCTYPE html>"
 "<html>"
@@ -34,47 +32,64 @@ const char* index_html =
 
         /* --- STEPPER CSS --- */
         "#bms-stepper { display: flex; align-items: center; justify-content: center; padding: 15px; background: #2a2a3a; border-radius: 8px; margin-bottom: 15px; border: 1px solid #444; }"
-        
         ".step-item { display: flex; align-items: center; opacity: 0.4; transition: 0.4s; }"
         ".step-circle { width: 35px; height: 35px; border-radius: 50%; background: #555; display: flex; align-items: center; justify-content: center; margin-right: 10px; font-weight: bold; }"
         ".step-text { display: flex; flex-direction: column; }"
         ".step-title { font-size: 13px; font-weight: bold; color: #ddd; }"
         ".step-status { font-size: 11px; color: #aaa; }"
         ".step-line { flex: 1; height: 3px; background: #555; margin: 0 15px; max-width: 60px; transition: 0.4s; }"
-        
         ".step-item.active { opacity: 1; }"
         ".step-item.active .step-circle { background: #007bff; box-shadow: 0 0 8px #007bff; color: white; }"
         ".step-item.active .step-status { color: #007bff; }"
-        
         ".step-item.success { opacity: 1; }"
         ".step-item.success .step-circle { background: #00ff88; color: #000; }"
         ".step-item.success .step-status { color: #00ff88; }"
-        
         ".step-item.error { opacity: 1; }"
         ".step-item.error .step-circle { background: #ff4444; color: white; }"
         ".step-item.error .step-status { color: #ff4444; }"
+        
+        /* --- TELEMETRY CARD CSS --- */
+        ".data-box { background: #161625; border: 1px solid #444; padding: 10px; border-radius: 5px; margin-top: 5px; font-family: monospace; color: #00ff88; letter-spacing: 1px; }"
+        ".data-label { color: #888; font-size: 12px; margin-bottom: 2px; display: block; }"
     "</style>"
 "</head>"
 "<body>"
     "<div class='container'>"
         "<h1>BMS-Air</h1>"
+        
+        /* CARD 3: LIVE DATA */
         "<div class='card'>"
-            "<h2>1. Upload Firmware as txt or paste in the box</h2>"
+            "<h2>3. Live BMS Data</h2>"
+            "<div style='margin-bottom:10px;'>"
+                "<span class='data-label'>ID 0x032</span>"
+                "<div id='val32' class='data-box'>-- -- -- -- -- -- -- --</div>"
+            "</div>"
+            "<div>"
+                "<span class='data-label'>ID 0x069</span>" 
+                "<div id='val69' class='data-box'>-- -- -- -- -- -- -- --</div>"
+            "</div>"
+            "<div style='margin-top:5px; text-align:right; font-size:12px; color:#666;'>"
+                "Status: <span id='monitorStatus'>Scanning...</span>"
+            "</div>"
+        "</div>"
+
+        /* CARD 1 */
+        "<div class='card'>"
+            "<h2>1. Upload Firmware</h2>"
             "<div class='file-input-wrapper'>"
                 "<input type='file' id='fileInput' accept='.txt,.hex,.csv'>"
             "</div>"
-            "<textarea id='hexInput' rows='8' placeholder='Select a file above OR Paste Data Here...'></textarea>"
+            "<textarea id='hexInput' rows='8' placeholder='Select file or paste...'></textarea>"
             "<button class='btn' id='uploadBtn' onclick='uploadFirmware()'>Upload & Verify</button>"
             "<div class='status-row'>"
                 "<span>Status: <span id='uploadStatus' class='highlight'>Idle</span></span>"
-                "<span>RAM Usage: <span id='ramSize'>0</span> bytes</span>"
+                "<span>RAM: <span id='ramSize'>0</span> bytes</span>"
             "</div>"
         "</div>"
+
+        /* CARD 2 */
         "<div class='card'>"
-            "<h2>2. Update the BMS</h2>"
-            "<p style='color:#888; font-size: 13px; margin-bottom: 10px;'>Ensure CAN bus is connected before starting.</p>"
-            
-            /* --- STEPPER HTML --- */
+            "<h2>2. Update BMS</h2>"
             "<div id='bms-stepper'>"
                 "<div class='step-item' id='step1'>"
                     "<div class='step-circle'>1</div>"
@@ -86,7 +101,6 @@ const char* index_html =
                     "<div class='step-text'><div class='step-title'>Backup</div><div class='step-status'>Pending</div></div>"
                 "</div>"
             "</div>"
-            /* -------------------- */
 
             "<button class='btn' id='flashBtn' onclick='startFlash()' disabled>Start Update</button>"
             "<div class='progress-bg'>"
@@ -102,6 +116,10 @@ const char* index_html =
     "</div>"
 
     "<script>"
+        "let isFlashing = false;"
+        "let pollInterval = null;"
+        "let dataInterval = null;"
+
         "window.onload = function() {"
             "fetch('/api/status')"
             ".then(r => r.json())"
@@ -111,12 +129,6 @@ const char* index_html =
                 "document.getElementById('sentBytes').innerText = d.sent;"
                 "document.getElementById('sysState').innerText = d.status;"
                 
-                "let pct = 0;"
-                "if(d.total > 0) pct = Math.round((d.sent / d.total) * 100);"
-                "if(pct > 100) pct = 100;"
-                "document.getElementById('progressBar').style.width = pct + '%';"
-                "document.getElementById('progressText').innerText = pct + '%';"
-
                 "if (d.total > 0 && !d.busy) {"
                     "document.getElementById('flashBtn').disabled = false;"
                     "document.getElementById('uploadStatus').innerText = 'Ready (Restored)';"
@@ -127,15 +139,52 @@ const char* index_html =
                     "document.getElementById('uploadStatus').innerText = 'Restored (Busy)';"
                     "document.getElementById('flashBtn').disabled = true;"
                     "document.getElementById('uploadBtn').disabled = true;"
-                    "document.getElementById('hexInput').disabled = true;"
-                    "document.getElementById('fileInput').disabled = true;"
-                    "document.getElementById('resetBtn').disabled = true;"
+                    "document.getElementById('monitorStatus').innerText = 'Paused (Flashing)';"
                     
                     "if(pollInterval) clearInterval(pollInterval);"
                     "pollInterval = setInterval(pollStatus, 500);" 
+                "} else {"
+                    "startDataPolling();"
                 "}"
             "}).catch(e => console.log('Init error:', e));"
         "};"
+
+        "document.getElementById('fileInput').addEventListener('change', function(e) {"
+            "stopDataPolling();"
+            "let file = e.target.files[0];"
+            "if (!file) return;"
+            "let reader = new FileReader();"
+            "reader.onload = function(e) {"
+                "document.getElementById('hexInput').value = e.target.result;"
+            "};"
+            "reader.readAsText(file);"
+        "});"
+
+        "function startDataPolling() {"
+            "if(dataInterval) clearInterval(dataInterval);"
+            "document.getElementById('monitorStatus').innerText = 'Live';"
+            
+            /* [FIX] Restore colors to Bright Green */
+            "document.getElementById('val32').style.color = '#00ff88';"
+            "document.getElementById('val69').style.color = '#00ff88';"
+
+            "dataInterval = setInterval(() => {"
+                "if(isFlashing) return;" 
+                "fetch('/api/data')"
+                ".then(r => r.json())"
+                ".then(d => {"
+                    "document.getElementById('val32').innerText = d.id32;"
+                    "document.getElementById('val69').innerText = d.id69;"
+                "}).catch(e => console.log('Data error', e));"
+            "}, 1000);"
+        "}"
+
+        "function stopDataPolling() {"
+            "if(dataInterval) clearInterval(dataInterval);"
+            "document.getElementById('monitorStatus').innerText = 'Paused (Flashing)';"
+            "document.getElementById('val32').style.color = '#555';"
+            "document.getElementById('val69').style.color = '#555';"
+        "}"
 
         "function updateStepUI(stepId, state, text) {"
              "let el = document.getElementById(stepId);"
@@ -144,7 +193,6 @@ const char* index_html =
              "if(state) el.classList.add(state);"
              "let statusEl = el.querySelector('.step-status');"
              "if(statusEl) statusEl.innerText = text;"
-             
              "let circle = el.querySelector('.step-circle');"
              "if(state==='success') circle.innerHTML = '&#10003;';" 
              "else if(state==='error') circle.innerHTML = '&#10005;';" 
@@ -206,20 +254,6 @@ const char* index_html =
             "return result;"
         "};"
 
-        "let isFlashing = false;"
-        "let pollInterval = null;"
-        
-        "document.getElementById('fileInput').addEventListener('change', function(e) {"
-            "let file = e.target.files[0];"
-            "if (!file) return;"
-            "let reader = new FileReader();"
-            "reader.onload = function(e) {"
-                "document.getElementById('hexInput').value = e.target.result;"
-                /* REMOVED ALERT */
-            "};"
-            "reader.readAsText(file);"
-        "});"
-
         "function cleanHex(input) {"
             "let clean = input.replace(/0x/gi, '');"
             "clean = clean.replace(/[^0-9A-Fa-f]/g, '');"
@@ -227,6 +261,7 @@ const char* index_html =
         "}"
 
         "function uploadFirmware() {"
+            "stopDataPolling();" 
             "let raw = document.getElementById('hexInput').value;"
             "let hex = cleanHex(raw);"
             
@@ -256,7 +291,6 @@ const char* index_html =
                         "document.getElementById('flashBtn').disabled = false;"
                         "document.getElementById('uploadBtn').disabled = false;"
                         "document.getElementById('totalBytes').innerText = d.size;"
-                        /* REMOVED ALERT */
                     "}).catch(e => {"
                         "document.getElementById('uploadStatus').innerText = 'Error';"
                         "document.getElementById('uploadBtn').disabled = false;"
@@ -270,8 +304,9 @@ const char* index_html =
         "}"
 
         "function startFlash() {"
-            /* REMOVED CONFIRM DIALOG */
             "isFlashing = true;"
+            "stopDataPolling();"
+            
             "document.getElementById('flashBtn').disabled = true;"
             "document.getElementById('uploadBtn').disabled = true;"
             "document.getElementById('hexInput').disabled = true;"
@@ -292,6 +327,7 @@ const char* index_html =
             "}).catch(e => {"
                 "alert('Could not start flash: ' + e);"
                 "isFlashing = false;"
+                "startDataPolling();" 
                 "document.getElementById('flashBtn').disabled = false;"
                 "document.getElementById('uploadBtn').disabled = false;"
                 "document.getElementById('hexInput').disabled = false;"
@@ -301,13 +337,11 @@ const char* index_html =
         "}"
 
         "function resetSystem() {"
-            /* REMOVED CONFIRM DIALOG */
             "fetch('/api/reset', { method: 'POST' })"
             ".then(r => r.json())"
             ".then(d => {"
                 "document.getElementById('hexInput').value = '';"
                 "document.getElementById('fileInput').value = '';"
-                /* REMOVED ALERT */
                 "window.location.reload();"
             "}).catch(e => alert('Reset Failed: ' + e));"
         "}"
@@ -325,16 +359,13 @@ const char* index_html =
                 "document.getElementById('progressBar').style.width = pct + '%';"
                 "document.getElementById('progressText').innerText = pct + '%';"
 
-                /* --- [UPDATED] STATUS CODES (16, 40, 50, 72, 128) --- */
                 "if (d.code === 16) { updateStepUI('step1', 'active', 'Verifying...'); }"
                 "else if (d.code === 40) { "
                     "updateStepUI('step1', 'success', 'Flash Verified');"
                     "updateStepUI('step2', 'active', 'Writing Backup...');"
                     "document.getElementById('stepLine').style.background = '#00ff88';"
-                    /* [CHANGED] Unlock reset immediately after flashing verification */
                     "document.getElementById('resetBtn').disabled = false;" 
                 "}"
-                /* [NEW] Handle Flash Error (50) */
                 "else if (d.code === 50) { updateStepUI('step1', 'error', 'Flash Corrupted'); }"
                 "else if (d.code === 72) { updateStepUI('step2', 'error', 'Error - Rolling Back'); }"
                 "else if (d.code === 128) { "
@@ -361,7 +392,7 @@ const char* index_html =
                         "updateStepUI('step2', 'success', 'Complete');"
                         "document.getElementById('stepLine').style.background = '#00ff88';"
 
-                        /* REMOVED ALERT */
+                        "startDataPolling();" // Resume polling on success
                     "} else {"
                         "clearInterval(pollInterval);"
                         "isFlashing = false;"

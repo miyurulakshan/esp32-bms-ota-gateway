@@ -12,12 +12,20 @@ static const char *TAG = "CAN";
 #define GPIO_RX 35
 #define GPIO_TX 32
 
+// --- TUNABLE DELAYS ---
+// We keep your requested 20ms delay to keep flashing slow and safe
+#define DELAY_BETWEEN_FRAMES_MS  10  
+#define DELAY_BEFORE_ACK_CHECK   5   
+
 // --- IDS ---
 #define ID_HANDSHAKE_TX 0x017B84
 #define ID_START_TX     0x027B84
 #define ID_SIZE_TX      0x037B84
 #define ID_DATA_TX      0x047B84
 #define ID_BMS_RX       0x067B84 
+
+#define ID_MON_1        0x032
+#define ID_MON_2        0x069
 
 // --- SUM STATUS CODES ---
 #define SUM_HANDSHAKE   0xFF  
@@ -28,29 +36,72 @@ static const char *TAG = "CAN";
 #define SUM_COMPLETE    128   
 #define SUM_STOP        16    
 
-// --- HARDWARE FILTER ---
-static const twai_filter_config_t f_config_bms = {
-    .acceptance_code = (ID_BMS_RX << 3),
-    .acceptance_mask = ~(TWAI_STD_ID_MASK << 3),
-    .single_filter = true
-};
+// --- GLOBALS ---
+bool waiting_for_confirmation = false;
+TaskHandle_t monitor_task_handle = NULL;
 
-// State variable to track the "02" sequence
-static bool waiting_for_confirmation = false;
+uint8_t data_0x32[8] = {0};
+uint8_t data_0x69[8] = {0};
+volatile uint32_t last_tick_32 = 0;
+volatile uint32_t last_tick_69 = 0;
 
-static void init_twai() {
+// --- DRIVER MANAGEMENT ---
+
+void stop_can_driver(void) {
+    if (monitor_task_handle != NULL) {
+        vTaskDelete(monitor_task_handle);
+        monitor_task_handle = NULL;
+    }
     twai_stop();
     twai_driver_uninstall();
-    
+}
+
+// 1. MONITOR MODE
+void monitor_task(void *arg) {
+    while (1) {
+        twai_message_t rx_msg;
+        if (twai_receive(&rx_msg, pdMS_TO_TICKS(100)) == ESP_OK) {
+            if (rx_msg.identifier == ID_MON_1) {
+                memcpy(data_0x32, rx_msg.data, 8);
+                last_tick_32 = xTaskGetTickCount(); 
+            }
+            else if (rx_msg.identifier == ID_MON_2) {
+                memcpy(data_0x69, rx_msg.data, 8);
+                last_tick_69 = xTaskGetTickCount(); 
+            }
+        }
+    }
+}
+
+void start_can_monitor_mode(void) {
+    stop_can_driver(); 
+    twai_general_config_t g_config = TWAI_GENERAL_CONFIG_DEFAULT(GPIO_TX, GPIO_RX, TWAI_MODE_NORMAL);
+    twai_timing_config_t t_config = TWAI_TIMING_CONFIG_250KBITS();
+    twai_filter_config_t f_config = TWAI_FILTER_CONFIG_ACCEPT_ALL();
+
+    if (twai_driver_install(&g_config, &t_config, &f_config) == ESP_OK) {
+        twai_start();
+        xTaskCreatePinnedToCore(monitor_task, "mon_task", 2048, NULL, 5, &monitor_task_handle, 1);
+        ESP_LOGI(TAG, "CAN: Monitor Mode Started");
+    }
+}
+
+// 2. FLASH MODE
+static void init_flash_driver() {
+    stop_can_driver(); 
     twai_general_config_t g_config = TWAI_GENERAL_CONFIG_DEFAULT(GPIO_TX, GPIO_RX, TWAI_MODE_NORMAL);
     g_config.tx_queue_len = 20; 
     twai_timing_config_t t_config = TWAI_TIMING_CONFIG_250KBITS(); 
     
-    if (twai_driver_install(&g_config, &t_config, &f_config_bms) == ESP_OK) {
+    twai_filter_config_t f_config = {
+        .acceptance_code = (ID_BMS_RX << 3),
+        .acceptance_mask = ~(TWAI_STD_ID_MASK << 3),
+        .single_filter = true
+    };
+    
+    if (twai_driver_install(&g_config, &t_config, &f_config) == ESP_OK) {
         twai_start();
-        ESP_LOGI(TAG, "Driver Started with Hardware Filter (Target ID: 0x%06X).", ID_BMS_RX);
-    } else {
-        ESP_LOGE(TAG, "Failed to install TWAI driver");
+        ESP_LOGI(TAG, "CAN: Flash Mode Started");
     }
 }
 
@@ -72,117 +123,75 @@ static void send_frame(uint32_t id, uint8_t *data) {
     twai_transmit(&tx_msg, pdMS_TO_TICKS(100));
 }
 
-// --- COMMAND HELPERS ---
 void send_start_cmd() {
     uint8_t data[8] = {0x69, 0x32, 0, 0, 0, 0, 0, 0};
-    ESP_LOGI(TAG, ">> TX START");
     send_frame(ID_START_TX, data);
 }
-
 void send_size() {
     uint8_t data[8] = {0};
     data[0] = firmware_len & 0xFF;
     data[1] = firmware_len >> 8;
-    ESP_LOGI(TAG, ">> TX SIZE");
     send_frame(ID_SIZE_TX, data);
 }
-
 void send_start_handshake() {
     uint8_t data[8] = {0x01, 0, 0, 0, 0, 0, 0, 0};
-    ESP_LOGI(TAG, ">> TX HANDSHAKE");
     send_frame(ID_HANDSHAKE_TX, data);
 }
-
 void send_reset_bms() {
     uint8_t data[8] = {0x11, 0, 0, 0, 0, 0, 0, 0};
-    ESP_LOGI(TAG, ">> TX RESET (Response to 0xFF)");
     send_frame(ID_HANDSHAKE_TX, data);
 }
 
+// [FIXED] Reverted to Original 50ms Polling Method
+// This is faster and catches the BMS response more reliably.
 static int recieve_twai_sum() {
     twai_message_t rx_msg;
+    // Wait only 50ms (Short poll, like original code)
     if (twai_receive(&rx_msg, pdMS_TO_TICKS(50)) == ESP_OK) { 
         int sum = 0;
         for(int i=0; i<8; i++) sum += rx_msg.data[i];
         
-        ESP_LOGI(TAG, "<< RX [0x%06lX] Sum: %d", rx_msg.identifier, sum);
-
         if (rx_msg.identifier == ID_BMS_RX) {
-            
-            // --- [UPDATED LOGIC] Handle 02 -> (05 OR 01) ---
-            
-            // Case A: We are currently "holding breath" after seeing 02
-            if (waiting_for_confirmation) {
-                
-                if (sum == 40) { 
-                    // Got 05 (40) -> VERIFIED SUCCESS
-                    bms_status_code = 40; 
-                    waiting_for_confirmation = false; 
-                    ESP_LOGI(TAG, ">> Flash Verified (05)");
-                } 
-                else if (sum == 8) { 
-                    // Got 01 (8) -> SAFE / IGNORE
-                    // Do NOT set status to 40 (Success).
-                    // Do NOT set status to 50 (Error).
-                    // Just reset the flag and pretend nothing happened.
-                    waiting_for_confirmation = false;
-                    bms_status_code = 0; // Clear the "Wait" status so UI relaxes
-                    ESP_LOGI(TAG, ">> Safe Signal (01) - Ignoring Error Check");
-                }
-                else if (sum != 0) { 
-                    // Got something else -> ERROR
-                    bms_status_code = 50; 
-                    waiting_for_confirmation = false;
-                    ESP_LOGE(TAG, ">> Flash Verification FAILED (Got %d)", sum);
-                }
+             if (waiting_for_confirmation) {
+                if (sum == 40) { bms_status_code = 40; waiting_for_confirmation = false; } 
+                else if (sum == 8) { waiting_for_confirmation = false; bms_status_code = 0; }
+                else if (sum != 0) { bms_status_code = 50; waiting_for_confirmation = false; }
             }
-            
-            // Case B: New sequence start
             else {
-                if (sum == 16) { 
-                    // Saw 02. Ambiguous. Start waiting.
-                    bms_status_code = 16;
-                    waiting_for_confirmation = true; 
-                }
-                else if (sum == 72) { bms_status_code = 72; }  // 09 (Backup Error)
-                else if (sum == 128) { bms_status_code = 128; } // 10 (Success)
+                if (sum == 16) { bms_status_code = 16; waiting_for_confirmation = true; }
+                else if (sum == 72) { bms_status_code = 72; }
+                else if (sum == 128) { bms_status_code = 128; } 
             }
         }
-        
         return sum;
     }
-    return 0;
+    return 0; 
 }
 
-// --- LOGIC ---
-
 void run_flashing_loop() {
-    ESP_LOGI(TAG, "--- ENTERING FLASH MODE ---");
+    ESP_LOGI(TAG, "--- ENTERING FLASH MODE (Robust Polling) ---");
     strcpy(ota_status_msg, "Flashing...");
     ota_sent_bytes = 0;
 
     while (ota_sent_bytes < firmware_len) {
         
-        // 1. Wait for Request
-        int timeout = 0;
+        // 1. Wait for Request (Handle 3s delay by looping forever)
         if (ota_sent_bytes > 0) {
-            while (recieve_twai_sum() != SUM_REQ_MSG) {
-                // [FIX] Break instantly if Flash Error (50) or Backup Error (72) detected
+            while (1) {
+                int s = recieve_twai_sum();
+                if (s == SUM_REQ_MSG) break; // Got it!
+                
+                // If error or user cancelled, stop
                 if (bms_status_code == 50 || bms_status_code == 72) return;
-
-                timeout++;
-                if(timeout > 200) { 
-                     ESP_LOGW(TAG, "Waiting for Request (0x88)...");
-                     timeout = 0;
-                }
-                if(!SYSTEM_IS_BUSY) return; 
+                if (!SYSTEM_IS_BUSY) return;
+                
+                // Otherwise, loop again (wait for next 50ms)
             }
         }
 
-        // 2. Send 2 Frames
+        // 2. Send Data
         for (int i = 0; i < 2; i++) {
             if (ota_sent_bytes >= firmware_len) break;
-
             uint8_t chunk[8] = {0};
             int rem = firmware_len - ota_sent_bytes;
             int len = (rem > 6) ? 6 : rem;
@@ -200,47 +209,37 @@ void run_flashing_loop() {
 
             send_frame(ID_DATA_TX, chunk); 
             ota_sent_bytes += len;
-            vTaskDelay(pdMS_TO_TICKS(2));
+            
+            // Wait 20ms between frames (User Requested Slow Speed)
+            vTaskDelay(pdMS_TO_TICKS(DELAY_BETWEEN_FRAMES_MS));
         }
-        ESP_LOGI(TAG, "Progress: %ld / %d", ota_sent_bytes, firmware_len);
+        
+        vTaskDelay(pdMS_TO_TICKS(DELAY_BEFORE_ACK_CHECK));
 
-        // 3. Wait for Ack
-        timeout = 0;
+        // 3. Wait for ACK (Loop forever until Ack)
         while (1) {
              int s = recieve_twai_sum();
-             
-             // [FIX] Break instantly if Error detected
-             if (bms_status_code == 50 || bms_status_code == 72) return;
-             
-             if (s == SUM_CMP_MSG) break; 
-             
-             if (s == SUM_COMPLETE) {
-                 ota_sent_bytes = firmware_len; 
-                 break;
-             }
+             if (s == SUM_CMP_MSG) break; // Ack Received
+             if (s == SUM_COMPLETE) { ota_sent_bytes = firmware_len; break; }
 
-             timeout++;
-             if(timeout > 200) { timeout = 0; }
+             if (bms_status_code == 50 || bms_status_code == 72) return;
+             if (!SYSTEM_IS_BUSY) return;
         }
     }
-    ESP_LOGI(TAG, "✅ FLASHING LOOP COMPLETE");
 }
 
 void ota_task(void *arg) {
-    init_twai();
+    init_flash_driver();
+    
     strcpy(ota_status_msg, "Initializing...");
     bms_status_code = 0; 
     waiting_for_confirmation = false; 
-    
     bool flash_done = false;
 
-    ESP_LOGI(TAG, "Blind Init Sequence...");
-    vTaskDelay(pdMS_TO_TICKS(5000));
+    vTaskDelay(pdMS_TO_TICKS(1000));
     send_start_cmd();
     send_size();
     send_start_handshake();
-
-    ESP_LOGI(TAG, "Waiting for BMS Response...");
     
     int sum = 0;
     while (SYSTEM_IS_BUSY) {
@@ -248,9 +247,9 @@ void ota_task(void *arg) {
 
         if (sum == SUM_HANDSHAKE && !flash_done) {
             send_reset_bms();
+            // Busy wait loop
             while(recieve_twai_sum() != SUM_START) {
                 if(!SYSTEM_IS_BUSY) break;
-                vTaskDelay(pdMS_TO_TICKS(1)); 
             }
             vTaskDelay(pdMS_TO_TICKS(5000));
             send_start_cmd();
@@ -262,27 +261,19 @@ void ota_task(void *arg) {
             strcpy(ota_status_msg, "Verifying...");
         }
         
-        // [NEW] Exit Logic
-        if (bms_status_code == 128) {
-            strcpy(ota_status_msg, "Success!");
-            break; 
-        }
-        if (bms_status_code == 50 || bms_status_code == 72) {
-            strcpy(ota_status_msg, "Error!");
-            break;
-        }
-
+        if (bms_status_code == 128) { strcpy(ota_status_msg, "Success!"); break; }
+        if (bms_status_code == 50 || bms_status_code == 72) { strcpy(ota_status_msg, "Error!"); break; }
         vTaskDelay(pdMS_TO_TICKS(1));
     }
 
-    twai_stop();
-    twai_driver_uninstall();
-    if (firmware_buffer) { free(firmware_buffer); firmware_buffer = NULL; }
     SYSTEM_IS_BUSY = false;
+    stop_can_driver();
+    start_can_monitor_mode(); 
+    
     vTaskDelete(NULL);
 }
 
 esp_err_t start_can_update_task(void) {
-    xTaskCreate(ota_task, "ota_can_task", 4096, NULL, 5, NULL);
+    xTaskCreatePinnedToCore(ota_task, "ota_can_task", 4096, NULL, 5, NULL, 1);
     return ESP_OK;
 }

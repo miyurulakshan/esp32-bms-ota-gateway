@@ -6,6 +6,8 @@
 #include "esp_http_server.h"
 #include "cJSON.h"
 #include "mbedtls/sha256.h"
+#include "freertos/FreeRTOS.h" // [NEW] Needed for tick count
+#include "freertos/task.h"
 
 #include "app_shared.h" 
 #include "web_page.h"     
@@ -19,8 +21,6 @@ size_t firmware_len = 0;
 volatile uint32_t ota_total_size = 0;
 volatile uint32_t ota_sent_bytes = 0;
 char ota_status_msg[32] = "Idle";
-
-// [NEW] Initialize the shared status code
 volatile int bms_status_code = 0;
 
 uint8_t hex2int(char c) {
@@ -95,7 +95,7 @@ static esp_err_t upload_post_handler(httpd_req_t *req) {
     firmware_len = binary_idx;
     ota_total_size = firmware_len;
     ota_sent_bytes = 0; 
-    bms_status_code = 0; // Reset Status Code
+    bms_status_code = 0; 
     
     ESP_LOGI(TAG, "Firmware Loaded into RAM. Size: %d bytes", firmware_len);
 
@@ -141,9 +141,41 @@ static esp_err_t flash_post_handler(httpd_req_t *req) {
 
 static esp_err_t status_get_handler(httpd_req_t *req) {
     char resp[150];
-    // [NEW] Added "code": %d to pass the BMS status to JS
     snprintf(resp, 150, "{\"busy\": %s, \"status\": \"%s\", \"sent\": %ld, \"total\": %ld, \"code\": %d}",
              SYSTEM_IS_BUSY ? "true" : "false", ota_status_msg, ota_sent_bytes, ota_total_size, bms_status_code);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_send(req, resp, strlen(resp));
+    return ESP_OK;
+}
+
+// [UPDATED] Check Time-To-Live logic
+static esp_err_t data_get_handler(httpd_req_t *req) {
+    char str32[40];
+    char str69[40];
+    
+    uint32_t now = xTaskGetTickCount();
+    
+    // Check Age for ID 32 (Timeout 3 seconds)
+    if ((now - last_tick_32) < pdMS_TO_TICKS(3000)) {
+        snprintf(str32, 40, "%02X %02X %02X %02X %02X %02X %02X %02X", 
+            data_0x32[0], data_0x32[1], data_0x32[2], data_0x32[3], 
+            data_0x32[4], data_0x32[5], data_0x32[6], data_0x32[7]);
+    } else {
+        strcpy(str32, "-- -- -- -- -- -- -- --");
+    }
+
+    // Check Age for ID 69 (Timeout 3 seconds)
+    if ((now - last_tick_69) < pdMS_TO_TICKS(3000)) {
+        snprintf(str69, 40, "%02X %02X %02X %02X %02X %02X %02X %02X", 
+            data_0x69[0], data_0x69[1], data_0x69[2], data_0x69[3], 
+            data_0x69[4], data_0x69[5], data_0x69[6], data_0x69[7]);
+    } else {
+        strcpy(str69, "-- -- -- -- -- -- -- --");
+    }
+    
+    char resp[200];
+    snprintf(resp, 200, "{\"id32\": \"%s\", \"id69\": \"%s\"}", str32, str69);
+    
     httpd_resp_set_type(req, "application/json");
     httpd_resp_send(req, resp, strlen(resp));
     return ESP_OK;
@@ -154,7 +186,7 @@ static esp_err_t reset_post_handler(httpd_req_t *req) {
     firmware_len = 0;
     ota_total_size = 0; 
     ota_sent_bytes = 0; 
-    bms_status_code = 0; // Reset UI
+    bms_status_code = 0; 
     SYSTEM_IS_BUSY = false;
     strcpy(ota_status_msg, "Idle");
     httpd_resp_set_type(req, "application/json");
@@ -179,6 +211,9 @@ httpd_handle_t start_webserver(void) {
 
         httpd_uri_t uri_status = { .uri = "/api/status", .method = HTTP_GET, .handler = status_get_handler };
         httpd_register_uri_handler(server, &uri_status);
+
+        httpd_uri_t uri_data = { .uri = "/api/data", .method = HTTP_GET, .handler = data_get_handler };
+        httpd_register_uri_handler(server, &uri_data);
 
         httpd_uri_t uri_reset = { .uri = "/api/reset", .method = HTTP_POST, .handler = reset_post_handler };
         httpd_register_uri_handler(server, &uri_reset);

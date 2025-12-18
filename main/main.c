@@ -1,21 +1,14 @@
-/*
-Author: Miyuru Lakshan
-Email: miyurulakshan.bc@gmail.com
-Date: 2025-12-10
-*/
-
-
 /* file: main.c */
 #include "nvs_flash.h"
 #include "esp_wifi.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "web_server.h"
+#include "can_manager.h" // [NEW] Include this
 #include "sdkconfig.h"
 
 static const char *TAG = "MAIN";
 
-// Initialize SoftAP WiFi
 static void wifi_init_softap(void) {
     esp_netif_init();
     esp_event_loop_create_default();
@@ -52,7 +45,6 @@ static void wifi_init_softap(void) {
 }
 
 void app_main(void) {
-    // Initialize NVS
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
       ESP_ERROR_CHECK(nvs_flash_erase());
@@ -60,9 +52,10 @@ void app_main(void) {
     }
     ESP_ERROR_CHECK(ret);
 
-    // Start WiFi
     wifi_init_softap();
+    
+    // [NEW] Start listening for 0x32/0x64 immediately
+    start_can_monitor_mode();
 
-    // Start Web Server
     start_webserver();
 }
