@@ -6,7 +6,7 @@
 #include "esp_http_server.h"
 #include "cJSON.h"
 #include "mbedtls/sha256.h"
-#include "freertos/FreeRTOS.h" // [NEW] Needed for tick count
+#include "freertos/FreeRTOS.h" 
 #include "freertos/task.h"
 
 #include "app_shared.h" 
@@ -148,7 +148,6 @@ static esp_err_t status_get_handler(httpd_req_t *req) {
     return ESP_OK;
 }
 
-// [UPDATED] Check Time-To-Live logic
 static esp_err_t data_get_handler(httpd_req_t *req) {
     char str32[40];
     char str69[40];
@@ -194,6 +193,77 @@ static esp_err_t reset_post_handler(httpd_req_t *req) {
     return ESP_OK;
 }
 
+// [NEW] Custom CAN Handler - The only necessary addition
+static esp_err_t send_can_post_handler(httpd_req_t *req) {
+    if (SYSTEM_IS_BUSY) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "System Busy Flashing");
+        return ESP_FAIL;
+    }
+
+    char buf[256]; 
+    int ret = httpd_req_recv(req, buf, sizeof(buf) - 1);
+    if (ret <= 0) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Recv Failed");
+        return ESP_FAIL;
+    }
+    buf[ret] = '\0'; 
+
+    cJSON *root = cJSON_Parse(buf);
+    if (root == NULL) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON");
+        return ESP_FAIL;
+    }
+
+    cJSON *j_id = cJSON_GetObjectItem(root, "id");
+    cJSON *j_ext = cJSON_GetObjectItem(root, "ext");
+    cJSON *j_data = cJSON_GetObjectItem(root, "data");
+
+    if (!j_id || !j_data) {
+        cJSON_Delete(root);
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing fields");
+        return ESP_FAIL;
+    }
+
+    uint32_t id = (uint32_t)strtoul(j_id->valuestring, NULL, 16);
+    bool is_ext = cJSON_IsTrue(j_ext);
+    
+    char *hex_str = j_data->valuestring;
+    size_t slen = strlen(hex_str);
+    uint8_t data_bytes[8] = {0};
+    uint8_t len = 0;
+
+    int high_nibble = -1;
+    for (int i = 0; i < slen && len < 8; i++) {
+        char c = hex_str[i];
+        int val = -1;
+        if (c >= '0' && c <= '9') val = c - '0';
+        else if (c >= 'A' && c <= 'F') val = c - 'A' + 10;
+        else if (c >= 'a' && c <= 'f') val = c - 'a' + 10;
+
+        if (val >= 0) {
+            if (high_nibble == -1) {
+                high_nibble = val;
+            } else {
+                data_bytes[len++] = (high_nibble << 4) | val;
+                high_nibble = -1;
+            }
+        }
+    }
+
+    cJSON_Delete(root);
+
+    esp_err_t res = send_custom_can(id, is_ext, data_bytes, len);
+
+    if (res == ESP_OK) {
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_send(req, "{\"status\": \"sent\"}", HTTPD_RESP_USE_STRLEN);
+        return ESP_OK;
+    } else {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "CAN Send Failed");
+        return ESP_FAIL;
+    }
+}
+
 httpd_handle_t start_webserver(void) {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 8192;
@@ -217,6 +287,10 @@ httpd_handle_t start_webserver(void) {
 
         httpd_uri_t uri_reset = { .uri = "/api/reset", .method = HTTP_POST, .handler = reset_post_handler };
         httpd_register_uri_handler(server, &uri_reset);
+
+        // [NEW] Custom CAN URI Registration
+        httpd_uri_t uri_send_can = { .uri = "/api/send_can", .method = HTTP_POST, .handler = send_can_post_handler };
+        httpd_register_uri_handler(server, &uri_send_can);
     }
     return server;
 }

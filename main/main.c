@@ -1,4 +1,28 @@
-/* file: main.c */
+/******************************************************************************
+ * File Name   : main.c
+ * Author      : Miyuru
+ * Created On  : 2025-12-19
+ * Description : ESP32 Wireless BMS Flasher & Monitor
+ * Version     : 1.0.0
+ *
+ * Notes:
+ * - Initializes ESP32 WiFi in SoftAP mode.
+ * - Starts Web Server for OTA Firmware Uploads & Live Monitoring.
+ * - Manages CAN Bus (TWAI) in two modes:
+ * * Monitor Mode: Passive listening for BMS Data (0x32, 0x69).
+ * * Flash Mode: Active firmware update protocol.
+ * - Supports Custom CAN Message transmission via Web API.
+ * - Targeted for Espressif ESP32 Microcontrollers (ESP-IDF).
+ *
+ * Change Log:
+ * Date        Version   Author          Description
+ * ----------  ---------  ---------       -------------------------------
+ * 2025-12-19  1.0.0      Miyuru          Initial creation of Wireless 
+ * BMS Flasher firmware.
+ ******************************************************************************/
+
+
+
 #include "nvs_flash.h"
 #include "esp_wifi.h"
 #include "esp_event.h"

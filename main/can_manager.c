@@ -143,7 +143,6 @@ void send_reset_bms() {
 }
 
 // [FIXED] Reverted to Original 50ms Polling Method
-// This is faster and catches the BMS response more reliably.
 static int recieve_twai_sum() {
     twai_message_t rx_msg;
     // Wait only 50ms (Short poll, like original code)
@@ -276,4 +275,20 @@ void ota_task(void *arg) {
 esp_err_t start_can_update_task(void) {
     xTaskCreatePinnedToCore(ota_task, "ota_can_task", 4096, NULL, 5, NULL, 1);
     return ESP_OK;
+}
+
+// [NEW] Custom CAN Sender Implementation
+esp_err_t send_custom_can(uint32_t id, bool is_extended, uint8_t *data, uint8_t len) {
+    if (len > 8) return ESP_ERR_INVALID_ARG;
+
+    twai_message_t tx_msg = {0};
+    tx_msg.extd = is_extended ? 1 : 0;
+    tx_msg.identifier = id;
+    tx_msg.data_length_code = len;
+    
+    if (len > 0 && data != NULL) {
+        memcpy(tx_msg.data, data, len);
+    }
+
+    return twai_transmit(&tx_msg, pdMS_TO_TICKS(100));
 }

@@ -16,7 +16,7 @@ const char* index_html =
         "h1 { text-align: center; color: #00ff88; margin-bottom: 20px; font-size: 24px; }"
         ".card { background: #252525; padding: 20px; border-radius: 10px; border: 1px solid #333; margin-bottom: 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }"
         "h2 { font-size: 18px; border-bottom: 1px solid #444; padding-bottom: 10px; margin-bottom: 15px; color: #ccc; }"
-        "textarea { width: 100%; padding: 12px; background: #161625; color: #0f0; border: 1px solid #444; border-radius: 5px; font-family: monospace; resize: vertical; margin-top: 10px; }"
+        "textarea, input[type='text'] { width: 100%; padding: 12px; background: #161625; color: #0f0; border: 1px solid #444; border-radius: 5px; font-family: monospace; margin-top: 5px; }"
         ".file-input-wrapper { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }"
         "input[type='file'] { background: #333; color: #fff; padding: 8px; border-radius: 5px; border: 1px solid #555; width: 100%; cursor: pointer; }"
         ".btn { background: #00ff88; color: #000; padding: 12px; border: none; border-radius: 5px; cursor: pointer; width: 100%; font-weight: bold; font-size: 16px; margin-top: 15px; transition: 0.2s; }"
@@ -29,6 +29,11 @@ const char* index_html =
         ".progress-text { position: absolute; width: 100%; height: 100%; top: 0; left: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: bold; mix-blend-mode: difference; }"
         ".status-row { display: flex; justify-content: space-between; margin-top: 10px; font-family: monospace; color: #aaa; font-size: 14px; }"
         ".highlight { color: #00ff88; }"
+        ".row { display: flex; gap: 10px; align-items: flex-end; }"
+        ".col { flex: 1; }"
+        "label { font-size: 12px; color: #aaa; margin-bottom: 4px; display: block; }"
+        ".checkbox-wrapper { display: flex; align-items: center; height: 45px; }"
+        "input[type='checkbox'] { width: 20px; height: 20px; margin-right: 10px; cursor: pointer; }"
 
         /* --- STEPPER CSS --- */
         "#bms-stepper { display: flex; align-items: center; justify-content: center; padding: 15px; background: #2a2a3a; border-radius: 8px; margin-bottom: 15px; border: 1px solid #444; }"
@@ -59,7 +64,7 @@ const char* index_html =
         
         /* CARD 3: LIVE DATA */
         "<div class='card'>"
-            "<h2>3. Live BMS Data</h2>"
+            "<h2>1. Live BMS Data</h2>"
             "<div style='margin-bottom:10px;'>"
                 "<span class='data-label'>ID 0x032</span>"
                 "<div id='val32' class='data-box'>-- -- -- -- -- -- -- --</div>"
@@ -72,10 +77,30 @@ const char* index_html =
                 "Status: <span id='monitorStatus'>Scanning...</span>"
             "</div>"
         "</div>"
+        
+        /* CARD 4: CUSTOM CAN */
+        "<div class='card'>"
+            "<h2>2. Send Custom CAN</h2>"
+            "<div class='row'>"
+                "<div class='col'>"
+                    "<label>CAN ID (Hex)</label>"
+                    "<input type='text' id='canId' placeholder='e.g. 18F'>"
+                "</div>"
+                "<div class='checkbox-wrapper'>"
+                    "<input type='checkbox' id='canExt'>"
+                    "<label for='canExt' style='cursor:pointer;'>Extended</label>"
+                "</div>"
+            "</div>"
+            "<div style='margin-top:10px;'>"
+                 "<label>Data (Hex Bytes)</label>"
+                 "<input type='text' id='canData' placeholder='e.g. 11 22 AA BB'>"
+            "</div>"
+            "<button class='btn' id='sendCanBtn' onclick='sendCustomMessage()'>Send Message</button>"
+        "</div>"
 
         /* CARD 1 */
         "<div class='card'>"
-            "<h2>1. Upload Firmware</h2>"
+            "<h2>3. Upload Firmware</h2>"
             "<div class='file-input-wrapper'>"
                 "<input type='file' id='fileInput' accept='.txt,.hex,.csv'>"
             "</div>"
@@ -89,7 +114,7 @@ const char* index_html =
 
         /* CARD 2 */
         "<div class='card'>"
-            "<h2>2. Update BMS</h2>"
+            "<h2>4. Update BMS</h2>"
             "<div id='bms-stepper'>"
                 "<div class='step-item' id='step1'>"
                     "<div class='step-circle'>1</div>"
@@ -139,6 +164,7 @@ const char* index_html =
                     "document.getElementById('uploadStatus').innerText = 'Restored (Busy)';"
                     "document.getElementById('flashBtn').disabled = true;"
                     "document.getElementById('uploadBtn').disabled = true;"
+                    "document.getElementById('sendCanBtn').disabled = true;"
                     "document.getElementById('monitorStatus').innerText = 'Paused (Flashing)';"
                     
                     "if(pollInterval) clearInterval(pollInterval);"
@@ -160,11 +186,43 @@ const char* index_html =
             "reader.readAsText(file);"
         "});"
 
+        /* Custom CAN Sender Logic (No Alerts) */
+        "function sendCustomMessage() {"
+            "let idStr = document.getElementById('canId').value;"
+            "let ext = document.getElementById('canExt').checked;"
+            "let dataStr = document.getElementById('canData').value;"
+            
+            "let cleanData = cleanHex(dataStr);"
+            "let cleanId = cleanHex(idStr);"
+            
+            "if(cleanId.length === 0) { console.log('Invalid ID'); return; }"
+            "if(cleanData.length % 2 !== 0) { console.log('Odd bytes'); return; }"
+            "if(cleanData.length > 16) { console.log('Too long'); return; }"
+            
+            "let btn = document.getElementById('sendCanBtn');"
+            "let originalText = 'Send Message';" 
+            "btn.disabled = true;"
+            "btn.innerText = 'Sending...';"
+            
+            "fetch('/api/send_can', {"
+                "method: 'POST',"
+                "body: JSON.stringify({ id: cleanId, ext: ext, data: cleanData })"
+            "})"
+            ".then(r => { if(r.ok) return r.json(); throw new Error(r.statusText); })"
+            ".then(d => {"
+                "btn.innerText = 'Sent!';"
+                "setTimeout(() => { btn.disabled = false; btn.innerText = originalText; }, 1000);"
+            "}).catch(e => {"
+                "console.log('CAN Error: ' + e);"
+                "btn.innerText = 'Error';"
+                "setTimeout(() => { btn.disabled = false; btn.innerText = originalText; }, 1000);"
+            "});"
+        "}"
+
         "function startDataPolling() {"
             "if(dataInterval) clearInterval(dataInterval);"
             "document.getElementById('monitorStatus').innerText = 'Live';"
             
-            /* [FIX] Restore colors to Bright Green */
             "document.getElementById('val32').style.color = '#00ff88';"
             "document.getElementById('val69').style.color = '#00ff88';"
 
@@ -309,6 +367,7 @@ const char* index_html =
             
             "document.getElementById('flashBtn').disabled = true;"
             "document.getElementById('uploadBtn').disabled = true;"
+            "document.getElementById('sendCanBtn').disabled = true;"
             "document.getElementById('hexInput').disabled = true;"
             "document.getElementById('fileInput').disabled = true;"
             "document.getElementById('resetBtn').disabled = true;"
@@ -330,6 +389,7 @@ const char* index_html =
                 "startDataPolling();" 
                 "document.getElementById('flashBtn').disabled = false;"
                 "document.getElementById('uploadBtn').disabled = false;"
+                "document.getElementById('sendCanBtn').disabled = false;"
                 "document.getElementById('hexInput').disabled = false;"
                 "document.getElementById('fileInput').disabled = false;"
                 "document.getElementById('resetBtn').disabled = false;"
@@ -387,6 +447,7 @@ const char* index_html =
                         "document.getElementById('hexInput').disabled = false;"
                         "document.getElementById('fileInput').disabled = false;"
                         "document.getElementById('resetBtn').disabled = false;"
+                        "document.getElementById('sendCanBtn').disabled = false;"
                         
                         "updateStepUI('step1', 'success', 'Verified');"
                         "updateStepUI('step2', 'success', 'Complete');"
@@ -401,6 +462,7 @@ const char* index_html =
                         "document.getElementById('fileInput').disabled = false;"
                         "document.getElementById('flashBtn').disabled = true;"
                         "document.getElementById('resetBtn').disabled = false;"
+                        "document.getElementById('sendCanBtn').disabled = false;"
                         "alert('Update Failed: ' + d.status);"
                     "}"
                 "}"
