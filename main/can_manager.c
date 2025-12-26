@@ -13,7 +13,6 @@ static const char *TAG = "CAN";
 #define GPIO_TX 32
 
 // --- TUNABLE DELAYS ---
-// We keep your requested 20ms delay to keep flashing slow and safe
 #define DELAY_BETWEEN_FRAMES_MS  10  
 #define DELAY_BEFORE_ACK_CHECK   5   
 
@@ -168,7 +167,7 @@ static int recieve_twai_sum() {
 }
 
 void run_flashing_loop() {
-    ESP_LOGI(TAG, "--- ENTERING FLASH MODE (Robust Polling) ---");
+    ESP_LOGI(TAG, "--- ENTERING FLASH MODE (Retry + Fallback) ---");
     strcpy(ota_status_msg, "Flashing...");
     ota_sent_bytes = 0;
 
@@ -183,46 +182,103 @@ void run_flashing_loop() {
                 // If error or user cancelled, stop
                 if (bms_status_code == 50 || bms_status_code == 72) return;
                 if (!SYSTEM_IS_BUSY) return;
-                
-                // Otherwise, loop again (wait for next 50ms)
             }
         }
 
-        // 2. Send Data
-        for (int i = 0; i < 2; i++) {
-            if (ota_sent_bytes >= firmware_len) break;
-            uint8_t chunk[8] = {0};
-            int rem = firmware_len - ota_sent_bytes;
-            int len = (rem > 6) ? 6 : rem;
+        // --- RETRY LOGIC START ---
+        int attempts = 0;
+        bool chunk_complete = false;
+        const int MAX_ATTEMPTS = 4; // 1 Initial + 3 Retries
+        uint32_t current_chunk_sent = 0;
 
-            chunk[0] = firmware_buffer[ota_sent_bytes];
-            chunk[1] = firmware_buffer[ota_sent_bytes+1];
-            chunk[2] = firmware_buffer[ota_sent_bytes+2];
-            chunk[3] = firmware_buffer[ota_sent_bytes+3];
-            chunk[4] = firmware_buffer[ota_sent_bytes+4];
-            chunk[5] = firmware_buffer[ota_sent_bytes+5];
-
-            uint16_t crc = calcrc(chunk, 6);
-            chunk[6] = crc & 0xFF; 
-            chunk[7] = crc >> 8;
-
-            send_frame(ID_DATA_TX, chunk); 
-            ota_sent_bytes += len;
+        while (attempts < MAX_ATTEMPTS && !chunk_complete) {
+            attempts++;
             
-            // Wait 20ms between frames (User Requested Slow Speed)
-            vTaskDelay(pdMS_TO_TICKS(DELAY_BETWEEN_FRAMES_MS));
+            // Temporary index so we can resend exactly the same bytes
+            uint32_t temp_idx = ota_sent_bytes; 
+            
+            // 2. Send Data (Chunk of 2)
+            for (int i = 0; i < 2; i++) {
+                if (temp_idx >= firmware_len) break;
+                
+                uint8_t chunk[8] = {0};
+                int rem = firmware_len - temp_idx;
+                int len = (rem > 6) ? 6 : rem;
+
+                chunk[0] = firmware_buffer[temp_idx];
+                chunk[1] = firmware_buffer[temp_idx+1];
+                chunk[2] = firmware_buffer[temp_idx+2];
+                chunk[3] = firmware_buffer[temp_idx+3];
+                chunk[4] = firmware_buffer[temp_idx+4];
+                chunk[5] = firmware_buffer[temp_idx+5];
+
+                uint16_t crc = calcrc(chunk, 6);
+                chunk[6] = crc & 0xFF; 
+                chunk[7] = crc >> 8;
+
+                send_frame(ID_DATA_TX, chunk); 
+                temp_idx += len;
+                
+                // Wait 10ms between frames
+                vTaskDelay(pdMS_TO_TICKS(DELAY_BETWEEN_FRAMES_MS));
+            }
+
+            // Save how many bytes we TRIED to send
+            current_chunk_sent = temp_idx - ota_sent_bytes;
+            
+            vTaskDelay(pdMS_TO_TICKS(DELAY_BEFORE_ACK_CHECK));
+
+            // 3. Wait for ACK with Timeout (200ms)
+            // We poll 4 times x 50ms = 200ms total wait
+            for (int wait = 0; wait < 4; wait++) {
+                 int s = recieve_twai_sum();
+                 
+                 if (s == SUM_CMP_MSG) { 
+                     chunk_complete = true;
+                     break; 
+                 }
+                 if (s == SUM_COMPLETE) { 
+                     chunk_complete = true;
+                     ota_sent_bytes = firmware_len; // Special case for end
+                     break; 
+                 }
+
+                 if (bms_status_code == 50 || bms_status_code == 72) return;
+                 if (!SYSTEM_IS_BUSY) return;
+            }
+
+            if (!chunk_complete) {
+                 ESP_LOGW(TAG, "No ACK. Retry %d/%d...", attempts, MAX_ATTEMPTS);
+            }
         }
         
-        vTaskDelay(pdMS_TO_TICKS(DELAY_BEFORE_ACK_CHECK));
+        // --- FALLBACK LOGIC ---
+        // If we exited the loop above and chunk_complete is still false,
+        // it means we exhausted retries. Now we revert to "Hanging" mode.
+        if (!chunk_complete) {
+             ESP_LOGE(TAG, "Retries exhausted. Waiting indefinitely...");
+             while (1) {
+                 int s = recieve_twai_sum();
+                 
+                 // If we finally get the ACK after waiting forever
+                 if (s == SUM_CMP_MSG) {
+                     chunk_complete = true;
+                     break;
+                 }
+                 if (s == SUM_COMPLETE) {
+                     chunk_complete = true;
+                     ota_sent_bytes = firmware_len; 
+                     break;
+                 }
 
-        // 3. Wait for ACK (Loop forever until Ack)
-        while (1) {
-             int s = recieve_twai_sum();
-             if (s == SUM_CMP_MSG) break; // Ack Received
-             if (s == SUM_COMPLETE) { ota_sent_bytes = firmware_len; break; }
+                 if (bms_status_code == 50 || bms_status_code == 72) return;
+                 if (!SYSTEM_IS_BUSY) return;
+             }
+        }
 
-             if (bms_status_code == 50 || bms_status_code == 72) return;
-             if (!SYSTEM_IS_BUSY) return;
+        // Apply progress only if success
+        if (chunk_complete && ota_sent_bytes < firmware_len) {
+            ota_sent_bytes += current_chunk_sent;
         }
     }
 }
