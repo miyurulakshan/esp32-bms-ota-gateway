@@ -35,15 +35,34 @@ const char* index_html =
         "label { font-size: 12px; color: #aaa; margin-bottom: 4px; display: block; }"
         ".checkbox-wrapper { display: flex; align-items: center; height: 45px; }"
         "input[type='checkbox'] { width: 20px; height: 20px; margin-right: 10px; cursor: pointer; }"
+
+        /* --- [RESTORED] STEPPER CSS --- */
+        "#bms-stepper { display: flex; align-items: center; justify-content: center; padding: 15px; background: #2a2a3a; border-radius: 8px; margin-bottom: 15px; border: 1px solid #444; }"
+        ".step-item { display: flex; align-items: center; opacity: 0.4; transition: 0.4s; }"
+        ".step-circle { width: 35px; height: 35px; border-radius: 50%; background: #555; display: flex; align-items: center; justify-content: center; margin-right: 10px; font-weight: bold; }"
+        ".step-text { display: flex; flex-direction: column; }"
+        ".step-title { font-size: 13px; font-weight: bold; color: #ddd; }"
+        ".step-status { font-size: 11px; color: #aaa; }"
+        ".step-line { flex: 1; height: 3px; background: #555; margin: 0 15px; max-width: 60px; transition: 0.4s; }"
+        ".step-item.active { opacity: 1; }"
+        ".step-item.active .step-circle { background: #007bff; box-shadow: 0 0 8px #007bff; color: white; }"
+        ".step-item.active .step-status { color: #007bff; }"
+        ".step-item.success { opacity: 1; }"
+        ".step-item.success .step-circle { background: #00ff88; color: #000; }"
+        ".step-item.success .step-status { color: #00ff88; }"
+        ".step-item.error { opacity: 1; }"
+        ".step-item.error .step-circle { background: #ff4444; color: white; }"
+        ".step-item.error .step-status { color: #ff4444; }"
+        
+        /* --- TELEMETRY CARD CSS --- */
+        ".data-box { background: #161625; border: 1px solid #444; padding: 10px; border-radius: 5px; margin-top: 5px; font-family: monospace; color: #00ff88; letter-spacing: 1px; min-height: 20px; }"
+        ".data-label { color: #888; font-size: 12px; margin-bottom: 2px; display: block; }"
         
         /* --- GRID CSS --- */
         ".grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }"
         ".grid-cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }"
         ".cell-box { text-align: center; padding: 5px; font-size: 12px; }"
         ".mini-label { font-size: 10px; color: #666; display: block; }"
-
-        ".data-box { background: #161625; border: 1px solid #444; padding: 10px; border-radius: 5px; margin-top: 5px; font-family: monospace; color: #00ff88; letter-spacing: 1px; min-height: 20px; }"
-        ".data-label { color: #888; font-size: 12px; margin-bottom: 2px; display: block; }"
     "</style>"
 "</head>"
 "<body>"
@@ -335,8 +354,10 @@ const char* index_html =
                     "if (d.mode === 0 && d.norm) {" 
                         /* 1. Normal Mode (Aggregated from ID 0x32) */
                         
+                        /* [FIXED] Pack Voltage: * 0.1 */
                         "document.getElementById('norm_pack_v').innerText = (d.norm.pack_v * 0.1).toFixed(2);"
                         
+                        /* [FIXED] Current: / 100 */
                         "document.getElementById('norm_current').innerText = (d.norm.curr / 100).toFixed(1);" 
                         
                         "document.getElementById('norm_soc').innerText = d.norm.soc + ' %';"
@@ -379,7 +400,6 @@ const char* index_html =
             "}, 1000);"
         "}"
 
-        // ... (Keep existing functions below)
         "function stopDataPolling() {"
             "if(dataInterval) clearInterval(dataInterval);"
             "document.getElementById('monitorStatus').innerText = 'Paused (Flashing)';"
