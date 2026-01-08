@@ -1,4 +1,13 @@
 {
-    "idf.portWin": "COM10",
-    "idf.flashType": "UART"
+  "idf.portWin": "COM10",
+  "idf.flashType": "UART",
+  "idf.customExtraVars": {
+    "IDF_TARGET": "esp32"
+  },
+  "clangd.path": "C:\\Users\\miyurul\\.espressif\\tools\\esp-clang\\16.0.1-fe4f10a809\\esp-clang\\bin\\clangd.exe",
+  "clangd.arguments": [
+    "--background-index",
+    "--query-driver=**",
+    "--compile-commands-dir=c:\\Users\\miyurul\\Desktop\\SP32_BMS_Updater\\build"
+  ]
 }

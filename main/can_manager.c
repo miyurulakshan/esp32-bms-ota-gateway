@@ -39,6 +39,7 @@ static const char *TAG = "CAN";
 bool waiting_for_confirmation = false;
 TaskHandle_t monitor_task_handle = NULL;
 
+// Shared Variables
 uint8_t data_0x32[8] = {0};
 uint8_t data_0x69[8] = {0};
 volatile uint32_t last_tick_32 = 0;
@@ -55,18 +56,144 @@ void stop_can_driver(void) {
     twai_driver_uninstall();
 }
 
-// 1. MONITOR MODE
+// 1. MONITOR MODE (Updated: Multiplexed Parsing for 0x32)
 void monitor_task(void *arg) {
     while (1) {
         twai_message_t rx_msg;
         if (twai_receive(&rx_msg, pdMS_TO_TICKS(100)) == ESP_OK) {
+            
+            // [CRITICAL SAFETY] Pause analysis if system is flashing
+            if (SYSTEM_IS_BUSY) continue;
+
+            // --- Handle ID 0x32 (Normal Data - MULTIPLEXED) ---
             if (rx_msg.identifier == ID_MON_1) {
                 memcpy(data_0x32, rx_msg.data, 8);
                 last_tick_32 = xTaskGetTickCount(); 
+                
+                // Only parse if we are in Normal Mode
+                if (current_view_mode == VIEW_NORMAL) {
+                    uint8_t *d = rx_msg.data;
+                    uint8_t index = d[0]; // Byte 0 is Case Number (0-3)
+
+                    switch (index) {
+                        case 0:
+                            // [Byte 1] fixSetG (Error)
+                            g_normal_data.error_status = d[1];
+                            // [Byte 2] Op Mode
+                            g_normal_data.op_mode = d[2];
+                            // [Bytes 3-4] Lowest Cell Voltage (Little Endian)
+                            g_normal_data.min_cell_v = d[3] | (d[4] << 8);
+                            // [Bytes 5-6] Highest Cell Voltage (Little Endian)
+                            g_normal_data.max_cell_v = d[5] | (d[6] << 8);
+                            // [Byte 7] Max Temp
+                            g_normal_data.max_temp = (int8_t)d[7];
+                            break;
+
+                        case 1:
+                            // [Byte 1] fixSetG (Error)
+                            g_normal_data.error_status = d[1];
+                            // [Bytes 2-3] Time to 80% (Hrs, Mins)
+                            g_normal_data.time_to_80 = (d[2] * 60) + d[3];
+                            // [Byte 4] is 130 (Marker), [Byte 5] fixSetChrg
+                            // [Bytes 6-7] Total Pack Voltage
+                            g_normal_data.pack_voltage = d[6] | (d[7] << 8);
+                            break;
+
+                        case 2:
+                            // [Byte 1] fixSetG (Error)
+                            g_normal_data.error_status = d[1];
+                            // [Bytes 2-3] Time to 100% (Hrs, Mins)
+                            g_normal_data.time_to_100 = (d[2] * 60) + d[3];
+                            // [Bytes 4-5] Current (Axx)
+                            g_normal_data.current = (int16_t)(d[4] | (d[5] << 8));
+                            // [Byte 6] SOC, [Byte 7] SOH
+                            g_normal_data.soc = d[6];
+                            g_normal_data.soh = d[7];
+                            break;
+
+                        case 3:
+                            // [Byte 1] fixSetG (Error)
+                            g_normal_data.error_status = d[1];
+                            // [Bytes 2-3] 0
+                            // [Bytes 4-7] Coulomb Count (Cycles) - Float
+                            memcpy(&g_normal_data.cycles, &d[4], 4);
+                            break;
+                    }
+                }
             }
+            
+            // --- Handle ID 0x69 (Debug & Charge Data Source) ---
             else if (rx_msg.identifier == ID_MON_2) {
+                
                 memcpy(data_0x69, rx_msg.data, 8);
-                last_tick_69 = xTaskGetTickCount(); 
+                last_tick_69 = xTaskGetTickCount();
+
+                uint8_t *d = rx_msg.data;
+                uint8_t index = d[0]; 
+
+                switch (current_view_mode) {
+                    
+                    case VIEW_NORMAL:
+                        // Logic moved to ID 0x32 block above.
+                        break;
+
+                    // --- MODE B: DEBUG DATA ---
+                    case VIEW_DEBUG:
+                        switch (index) {
+                            case 0: // IC0 Cells 0-2
+                                g_debug_data.cells[0] = d[1] | (d[2] << 8);
+                                g_debug_data.cells[1] = d[3] | (d[4] << 8);
+                                g_debug_data.cells[2] = d[5] | (d[6] << 8);
+                                g_debug_data.temps[0] = (int8_t)d[7];
+                                break;
+                            case 1: // IC0 Cells 3-5
+                                g_debug_data.cells[3] = d[1] | (d[2] << 8);
+                                g_debug_data.cells[4] = d[3] | (d[4] << 8);
+                                g_debug_data.cells[5] = d[5] | (d[6] << 8);
+                                g_debug_data.temps[1] = (int8_t)d[7];
+                                break;
+                            case 2: // IC0 Cells 6-8
+                                g_debug_data.cells[6] = d[1] | (d[2] << 8);
+                                g_debug_data.cells[7] = d[3] | (d[4] << 8);
+                                g_debug_data.cells[8] = d[5] | (d[6] << 8);
+                                g_debug_data.temps[2] = (int8_t)d[7];
+                                break;
+                            case 3: // IC0 Cells 9-11
+                                g_debug_data.cells[9]  = d[1] | (d[2] << 8);
+                                g_debug_data.cells[10] = d[3] | (d[4] << 8);
+                                g_debug_data.cells[11] = d[5] | (d[6] << 8);
+                                g_debug_data.temps[3]  = (int8_t)d[7]; 
+                                break;
+                            case 4: // IC1 Cells 0-2
+                                g_debug_data.cells[12] = d[1] | (d[2] << 8);
+                                g_debug_data.cells[13] = d[3] | (d[4] << 8);
+                                g_debug_data.cells[14] = d[5] | (d[6] << 8);
+                                g_debug_data.temps[4]  = (int8_t)d[7]; 
+                                break;
+                            case 5: // IC1 Cells 3-5
+                                g_debug_data.cells[15] = d[1] | (d[2] << 8);
+                                g_debug_data.cells[16] = d[3] | (d[4] << 8);
+                                g_debug_data.cells[17] = d[5] | (d[6] << 8);
+                                g_debug_data.temps[5]  = (int8_t)d[7]; 
+                                break;
+                            case 6: // IC1 Cells 6-8
+                                g_debug_data.cells[18] = d[1] | (d[2] << 8);
+                                g_debug_data.cells[19] = d[3] | (d[4] << 8);
+                                g_debug_data.cells[20] = d[5] | (d[6] << 8);
+                                break;
+                            case 7: // IC1 Cells 9-10
+                                g_debug_data.cells[21] = d[1] | (d[2] << 8);
+                                g_debug_data.cells[22] = d[3] | (d[4] << 8);
+                                break;
+                        }
+                        break;
+
+                    // --- MODE C: CHARGE ENERGY ---
+                    case VIEW_CHARGE:
+                        memcpy(&g_charge_data.charge_energy, &d[0], 4);
+                        memcpy(&g_charge_data.acc_charge_energy, &d[4], 4);
+                        break;
+                }
             }
         }
     }
@@ -80,7 +207,7 @@ void start_can_monitor_mode(void) {
 
     if (twai_driver_install(&g_config, &t_config, &f_config) == ESP_OK) {
         twai_start();
-        xTaskCreatePinnedToCore(monitor_task, "mon_task", 2048, NULL, 5, &monitor_task_handle, 1);
+        xTaskCreatePinnedToCore(monitor_task, "mon_task", 4096, NULL, 5, &monitor_task_handle, 1);
         ESP_LOGI(TAG, "CAN: Monitor Mode Started");
     }
 }
@@ -141,10 +268,8 @@ void send_reset_bms() {
     send_frame(ID_HANDSHAKE_TX, data);
 }
 
-// [FIXED] Reverted to Original 50ms Polling Method
 static int recieve_twai_sum() {
     twai_message_t rx_msg;
-    // Wait only 50ms (Short poll, like original code)
     if (twai_receive(&rx_msg, pdMS_TO_TICKS(50)) == ESP_OK) { 
         int sum = 0;
         for(int i=0; i<8; i++) sum += rx_msg.data[i];
@@ -172,32 +297,25 @@ void run_flashing_loop() {
     ota_sent_bytes = 0;
 
     while (ota_sent_bytes < firmware_len) {
-        
-        // 1. Wait for Request (Handle 3s delay by looping forever)
+        // Wait for request
         if (ota_sent_bytes > 0) {
             while (1) {
                 int s = recieve_twai_sum();
-                if (s == SUM_REQ_MSG) break; // Got it!
-                
-                // If error or user cancelled, stop
+                if (s == SUM_REQ_MSG) break; 
                 if (bms_status_code == 50 || bms_status_code == 72) return;
                 if (!SYSTEM_IS_BUSY) return;
             }
         }
 
-        // --- RETRY LOGIC START ---
         int attempts = 0;
         bool chunk_complete = false;
-        const int MAX_ATTEMPTS = 4; // 1 Initial + 3 Retries
+        const int MAX_ATTEMPTS = 4;
         uint32_t current_chunk_sent = 0;
 
         while (attempts < MAX_ATTEMPTS && !chunk_complete) {
             attempts++;
-            
-            // Temporary index so we can resend exactly the same bytes
             uint32_t temp_idx = ota_sent_bytes; 
             
-            // 2. Send Data (Chunk of 2)
             for (int i = 0; i < 2; i++) {
                 if (temp_idx >= firmware_len) break;
                 
@@ -218,65 +336,34 @@ void run_flashing_loop() {
 
                 send_frame(ID_DATA_TX, chunk); 
                 temp_idx += len;
-                
-                // Wait 10ms between frames
                 vTaskDelay(pdMS_TO_TICKS(DELAY_BETWEEN_FRAMES_MS));
             }
 
-            // Save how many bytes we TRIED to send
             current_chunk_sent = temp_idx - ota_sent_bytes;
-            
             vTaskDelay(pdMS_TO_TICKS(DELAY_BEFORE_ACK_CHECK));
 
-            // 3. Wait for ACK with Timeout (200ms)
-            // We poll 4 times x 50ms = 200ms total wait
             for (int wait = 0; wait < 4; wait++) {
                  int s = recieve_twai_sum();
-                 
-                 if (s == SUM_CMP_MSG) { 
-                     chunk_complete = true;
-                     break; 
-                 }
-                 if (s == SUM_COMPLETE) { 
-                     chunk_complete = true;
-                     ota_sent_bytes = firmware_len; // Special case for end
-                     break; 
-                 }
+                 if (s == SUM_CMP_MSG) { chunk_complete = true; break; }
+                 if (s == SUM_COMPLETE) { chunk_complete = true; ota_sent_bytes = firmware_len; break; }
 
                  if (bms_status_code == 50 || bms_status_code == 72) return;
                  if (!SYSTEM_IS_BUSY) return;
             }
-
-            if (!chunk_complete) {
-                 ESP_LOGW(TAG, "No ACK. Retry %d/%d...", attempts, MAX_ATTEMPTS);
-            }
         }
         
-        // --- FALLBACK LOGIC ---
-        // If we exited the loop above and chunk_complete is still false,
-        // it means we exhausted retries. Now we revert to "Hanging" mode.
         if (!chunk_complete) {
              ESP_LOGE(TAG, "Retries exhausted. Waiting indefinitely...");
              while (1) {
                  int s = recieve_twai_sum();
-                 
-                 // If we finally get the ACK after waiting forever
-                 if (s == SUM_CMP_MSG) {
-                     chunk_complete = true;
-                     break;
-                 }
-                 if (s == SUM_COMPLETE) {
-                     chunk_complete = true;
-                     ota_sent_bytes = firmware_len; 
-                     break;
-                 }
+                 if (s == SUM_CMP_MSG) { chunk_complete = true; break; }
+                 if (s == SUM_COMPLETE) { chunk_complete = true; ota_sent_bytes = firmware_len; break; }
 
                  if (bms_status_code == 50 || bms_status_code == 72) return;
                  if (!SYSTEM_IS_BUSY) return;
-             }
+            }
         }
 
-        // Apply progress only if success
         if (chunk_complete && ota_sent_bytes < firmware_len) {
             ota_sent_bytes += current_chunk_sent;
         }
@@ -302,7 +389,6 @@ void ota_task(void *arg) {
 
         if (sum == SUM_HANDSHAKE && !flash_done) {
             send_reset_bms();
-            // Busy wait loop
             while(recieve_twai_sum() != SUM_START) {
                 if(!SYSTEM_IS_BUSY) break;
             }
@@ -333,18 +419,12 @@ esp_err_t start_can_update_task(void) {
     return ESP_OK;
 }
 
-// [NEW] Custom CAN Sender Implementation
 esp_err_t send_custom_can(uint32_t id, bool is_extended, uint8_t *data, uint8_t len) {
     if (len > 8) return ESP_ERR_INVALID_ARG;
-
     twai_message_t tx_msg = {0};
     tx_msg.extd = is_extended ? 1 : 0;
     tx_msg.identifier = id;
     tx_msg.data_length_code = len;
-    
-    if (len > 0 && data != NULL) {
-        memcpy(tx_msg.data, data, len);
-    }
-
+    if (len > 0 && data != NULL) memcpy(tx_msg.data, data, len);
     return twai_transmit(&tx_msg, pdMS_TO_TICKS(100));
 }

@@ -16,7 +16,8 @@ const char* index_html =
         "h1 { text-align: center; color: #00ff88; margin-bottom: 20px; font-size: 24px; }"
         ".card { background: #252525; padding: 20px; border-radius: 10px; border: 1px solid #333; margin-bottom: 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }"
         "h2 { font-size: 18px; border-bottom: 1px solid #444; padding-bottom: 10px; margin-bottom: 15px; color: #ccc; }"
-        "textarea, input[type='text'] { width: 100%; padding: 12px; background: #161625; color: #0f0; border: 1px solid #444; border-radius: 5px; font-family: monospace; margin-top: 5px; }"
+        "h3 { font-size: 14px; color: #888; margin: 10px 0 5px 0; text-transform: uppercase; letter-spacing: 1px; }"
+        "textarea, input[type='text'], select { width: 100%; padding: 12px; background: #161625; color: #0f0; border: 1px solid #444; border-radius: 5px; font-family: monospace; margin-top: 5px; }"
         ".file-input-wrapper { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }"
         "input[type='file'] { background: #333; color: #fff; padding: 8px; border-radius: 5px; border: 1px solid #555; width: 100%; cursor: pointer; }"
         ".btn { background: #00ff88; color: #000; padding: 12px; border: none; border-radius: 5px; cursor: pointer; width: 100%; font-weight: bold; font-size: 16px; margin-top: 15px; transition: 0.2s; }"
@@ -34,27 +35,14 @@ const char* index_html =
         "label { font-size: 12px; color: #aaa; margin-bottom: 4px; display: block; }"
         ".checkbox-wrapper { display: flex; align-items: center; height: 45px; }"
         "input[type='checkbox'] { width: 20px; height: 20px; margin-right: 10px; cursor: pointer; }"
-
-        /* --- STEPPER CSS --- */
-        "#bms-stepper { display: flex; align-items: center; justify-content: center; padding: 15px; background: #2a2a3a; border-radius: 8px; margin-bottom: 15px; border: 1px solid #444; }"
-        ".step-item { display: flex; align-items: center; opacity: 0.4; transition: 0.4s; }"
-        ".step-circle { width: 35px; height: 35px; border-radius: 50%; background: #555; display: flex; align-items: center; justify-content: center; margin-right: 10px; font-weight: bold; }"
-        ".step-text { display: flex; flex-direction: column; }"
-        ".step-title { font-size: 13px; font-weight: bold; color: #ddd; }"
-        ".step-status { font-size: 11px; color: #aaa; }"
-        ".step-line { flex: 1; height: 3px; background: #555; margin: 0 15px; max-width: 60px; transition: 0.4s; }"
-        ".step-item.active { opacity: 1; }"
-        ".step-item.active .step-circle { background: #007bff; box-shadow: 0 0 8px #007bff; color: white; }"
-        ".step-item.active .step-status { color: #007bff; }"
-        ".step-item.success { opacity: 1; }"
-        ".step-item.success .step-circle { background: #00ff88; color: #000; }"
-        ".step-item.success .step-status { color: #00ff88; }"
-        ".step-item.error { opacity: 1; }"
-        ".step-item.error .step-circle { background: #ff4444; color: white; }"
-        ".step-item.error .step-status { color: #ff4444; }"
         
-        /* --- TELEMETRY CARD CSS --- */
-        ".data-box { background: #161625; border: 1px solid #444; padding: 10px; border-radius: 5px; margin-top: 5px; font-family: monospace; color: #00ff88; letter-spacing: 1px; }"
+        /* --- GRID CSS --- */
+        ".grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }"
+        ".grid-cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }"
+        ".cell-box { text-align: center; padding: 5px; font-size: 12px; }"
+        ".mini-label { font-size: 10px; color: #666; display: block; }"
+
+        ".data-box { background: #161625; border: 1px solid #444; padding: 10px; border-radius: 5px; margin-top: 5px; font-family: monospace; color: #00ff88; letter-spacing: 1px; min-height: 20px; }"
         ".data-label { color: #888; font-size: 12px; margin-bottom: 2px; display: block; }"
     "</style>"
 "</head>"
@@ -62,15 +50,26 @@ const char* index_html =
     "<div class='container'>"
         "<h1>BMS-Air</h1>"
         
-        /* CARD 3: LIVE DATA */
+        /* CARD 0: CONFIGURATION */
         "<div class='card'>"
-            "<h2>1. Live BMS Data</h2>"
+            "<h2>0. Data View Mode</h2>"
+            "<label>Select how to interpret BMS data:</label>"
+            "<select id='modeSelect' onchange='changeMode()'>"
+                "<option value='0' selected>Normal Monitor</option>"
+                "<option value='1'>Debug (Cell Voltages)</option>"
+                "<option value='2'>Charge Statistics</option>"
+            "</select>"
+        "</div>"
+
+        /* CARD 1: LIVE DATA */
+        "<div class='card'>"
+            "<h2>1. Raw Monitor</h2>"
             "<div style='margin-bottom:10px;'>"
-                "<span class='data-label'>ID 0x032</span>"
+                "<span class='data-label'>ID 0x032 (Normal)</span>"
                 "<div id='val32' class='data-box'>-- -- -- -- -- -- -- --</div>"
             "</div>"
             "<div>"
-                "<span class='data-label'>ID 0x069</span>" 
+                "<span class='data-label'>ID 0x069 (Debug)</span>" 
                 "<div id='val69' class='data-box'>-- -- -- -- -- -- -- --</div>"
             "</div>"
             "<div style='margin-top:5px; text-align:right; font-size:12px; color:#666;'>"
@@ -78,7 +77,88 @@ const char* index_html =
             "</div>"
         "</div>"
         
-        /* CARD 4: CUSTOM CAN */
+        /* CARD A: NORMAL DATA (Visible by default) */
+        "<div class='card' id='card_normal'>"
+            "<h2>A. Normal Data (From ID 0x32)</h2>"
+            "<div class='grid-4'>"
+                 "<div><span class='data-label'>Pack Voltage (V)</span><div id='norm_pack_v' class='data-box'>--</div></div>"
+                 "<div><span class='data-label'>Current (A)</span><div id='norm_current' class='data-box'>--</div></div>"
+                 "<div><span class='data-label'>SOC %</span><div id='norm_soc' class='data-box'>--</div></div>"
+                 "<div><span class='data-label'>SOH %</span><div id='norm_soh' class='data-box'>--</div></div>"
+            "</div>"
+            "<div class='grid-4' style='margin-top:10px;'>"
+                 "<div><span class='data-label'>Min Cell (V)</span><div id='norm_min_cell' class='data-box'>--</div></div>"
+                 "<div><span class='data-label'>Max Cell (V)</span><div id='norm_max_cell' class='data-box'>--</div></div>"
+                 "<div><span class='data-label'>Max Temp (C)</span><div id='norm_max_temp' class='data-box'>--</div></div>"
+                 "<div><span class='data-label'>Cycles</span><div id='norm_cyc_cnt' class='data-box'>--</div></div>"
+            "</div>"
+            "<div class='row' style='margin-top:10px;'>"
+                 "<div class='col'><span class='data-label'>Time to 80%</span><div id='norm_time80' class='data-box'>--:--</div></div>"
+                 "<div class='col'><span class='data-label'>Time to 100%</span><div id='norm_time100' class='data-box'>--:--</div></div>"
+            "</div>"
+            "<div class='row' style='margin-top:10px;'>"
+                 "<div class='col'><span class='data-label'>Op Mode</span><div id='norm_op_mode' class='data-box'>--</div></div>"
+                 "<div class='col'><span class='data-label'>Error Status</span><div id='norm_error' class='data-box'>--</div></div>"
+            "</div>"
+        "</div>"
+
+        /* CARD B: DEBUG DATA (Hidden by default) */
+        "<div class='card' id='card_debug' style='display:none;'>"
+            "<h2>B. Debug Data (Individual Cells)</h2>"
+            "<h3>Cell Voltages (V)</h3>"
+            "<div class='grid-cells'>"
+                "<div><span class='mini-label'>C1</span><div id='db_c1' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C2</span><div id='db_c2' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C3</span><div id='db_c3' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C4</span><div id='db_c4' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C5</span><div id='db_c5' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C6</span><div id='db_c6' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C7</span><div id='db_c7' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C8</span><div id='db_c8' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C9</span><div id='db_c9' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C10</span><div id='db_c10' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C11</span><div id='db_c11' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C12</span><div id='db_c12' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C13</span><div id='db_c13' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C14</span><div id='db_c14' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C15</span><div id='db_c15' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C16</span><div id='db_c16' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C17</span><div id='db_c17' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C18</span><div id='db_c18' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C19</span><div id='db_c19' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C20</span><div id='db_c20' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C21</span><div id='db_c21' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C22</span><div id='db_c22' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C23</span><div id='db_c23' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>C24</span><div id='db_c24' class='data-box cell-box'>-</div></div>"
+            "</div>"
+            "<h3>Temperatures (C)</h3>"
+            "<div class='grid-cells'>"
+                "<div><span class='mini-label'>T1</span><div id='db_t1' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>T2</span><div id='db_t2' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>T3</span><div id='db_t3' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>T4</span><div id='db_t4' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>T5</span><div id='db_t5' class='data-box cell-box'>-</div></div>"
+                "<div><span class='mini-label'>T6</span><div id='db_t6' class='data-box cell-box'>-</div></div>"
+            "</div>"
+        "</div>"
+
+        /* CARD C: CHARGE ENERGY (Hidden by default) */
+        "<div class='card' id='card_charge' style='display:none;'>"
+            "<h2>C. Charge Energy Stats</h2>"
+            "<div class='row'>"
+                "<div class='col'>"
+                    "<span class='data-label'>Temp. Charge Energy</span>"
+                    "<div id='chg_energy' class='data-box'>--</div>"
+                "</div>"
+                "<div class='col'>"
+                    "<span class='data-label'>Acc. Charge energy</span>"
+                    "<div id='chg_acc_energy' class='data-box'>--</div>"
+                "</div>"
+            "</div>"
+        "</div>"
+
+        /* CARD 2: CUSTOM CAN */
         "<div class='card'>"
             "<h2>2. Send Custom CAN</h2>"
             "<div class='row'>"
@@ -98,7 +178,7 @@ const char* index_html =
             "<button class='btn' id='sendCanBtn' onclick='sendCustomMessage()'>Send Message</button>"
         "</div>"
 
-        /* CARD 1 */
+        /* CARD 3: UPLOAD */
         "<div class='card'>"
             "<h2>3. Upload Firmware</h2>"
             "<div class='file-input-wrapper'>"
@@ -112,7 +192,7 @@ const char* index_html =
             "</div>"
         "</div>"
 
-        /* CARD 2 */
+        /* CARD 4: FLASH */
         "<div class='card'>"
             "<h2>4. Update BMS</h2>"
             "<div id='bms-stepper'>"
@@ -138,7 +218,8 @@ const char* index_html =
             "</div>"
             "<button class='btn btn-red' id='resetBtn' onclick='resetSystem()'>Reset System</button>"
         "</div>"
-    "</div>"
+
+    "</div>" /* End Container */
 
     "<script>"
         "let isFlashing = false;"
@@ -174,6 +255,22 @@ const char* index_html =
                 "}"
             "}).catch(e => console.log('Init error:', e));"
         "};"
+        
+        "function changeMode() {"
+            "let mode = document.getElementById('modeSelect').value;"
+            "document.getElementById('card_normal').style.display = 'none';"
+            "document.getElementById('card_debug').style.display = 'none';"
+            "document.getElementById('card_charge').style.display = 'none';"
+            
+            "if(mode == '0') document.getElementById('card_normal').style.display = 'block';"
+            "else if(mode == '1') document.getElementById('card_debug').style.display = 'block';"
+            "else if(mode == '2') document.getElementById('card_charge').style.display = 'block';"
+            
+            "fetch('/api/set_mode', {"
+                "method: 'POST',"
+                "body: JSON.stringify({ mode: parseInt(mode) })"
+            "}).catch(e => console.log('Mode set error:', e));"
+        "}"
 
         "document.getElementById('fileInput').addEventListener('change', function(e) {"
             "stopDataPolling();"
@@ -186,7 +283,7 @@ const char* index_html =
             "reader.readAsText(file);"
         "});"
 
-        /* Custom CAN Sender Logic (No Alerts) */
+        /* Custom CAN Sender Logic */
         "function sendCustomMessage() {"
             "let idStr = document.getElementById('canId').value;"
             "let ext = document.getElementById('canExt').checked;"
@@ -233,10 +330,56 @@ const char* index_html =
                 ".then(d => {"
                     "document.getElementById('val32').innerText = d.id32;"
                     "document.getElementById('val69').innerText = d.id69;"
+                    
+                    /* NEW: Intelligent Parsing for Data Modes */
+                    "if (d.mode === 0 && d.norm) {" 
+                        /* 1. Normal Mode (Aggregated from ID 0x32) */
+                        
+                        "document.getElementById('norm_pack_v').innerText = (d.norm.pack_v * 0.1).toFixed(2);"
+                        
+                        "document.getElementById('norm_current').innerText = (d.norm.curr / 100).toFixed(1);" 
+                        
+                        "document.getElementById('norm_soc').innerText = d.norm.soc + ' %';"
+                        "document.getElementById('norm_soh').innerText = d.norm.soh + ' %';"
+                        
+                        /* [FIXED] Min/Max Cells: * 0.001 to convert mV -> V */
+                        "document.getElementById('norm_min_cell').innerText = (d.norm.min_c * 0.001).toFixed(3);"
+                        "document.getElementById('norm_max_cell').innerText = (d.norm.max_c * 0.001).toFixed(3);"
+                        
+                        "document.getElementById('norm_max_temp').innerText = d.norm.max_t;"
+                        "document.getElementById('norm_cyc_cnt').innerText = d.norm.cyc.toFixed(1);"
+                        "document.getElementById('norm_op_mode').innerText = '0x' + d.norm.op.toString(16);"
+                        "document.getElementById('norm_error').innerText = '0x' + d.norm.err.toString(16);"
+                        
+                        /* Format Time */
+                        "let t80_h = Math.floor(d.norm.t80 / 60); let t80_m = d.norm.t80 % 60;"
+                        "document.getElementById('norm_time80').innerText = t80_h + 'h ' + t80_m + 'm';"
+                        "let t100_h = Math.floor(d.norm.t100 / 60); let t100_m = d.norm.t100 % 60;"
+                        "document.getElementById('norm_time100').innerText = t100_h + 'h ' + t100_m + 'm';"
+                    "}"
+                    "else if (d.mode === 1 && d.debug) {"
+                        /* 2. Debug Mode (Cells & Temps) */
+                        "for(let i=0; i<24; i++) {"
+                            "let el = document.getElementById('db_c' + (i+1));"
+                            /* [FIXED] Apply 0.0001 factor to convert RAW -> V */
+                            "if(el) el.innerText = (d.debug.cells[i] * 0.0001).toFixed(3);"
+                        "}"
+                        "for(let i=0; i<6; i++) {"
+                            "let el = document.getElementById('db_t' + (i+1));"
+                            "if(el) el.innerText = d.debug.temps[i];"
+                        "}"
+                    "}"
+                    "else if (d.mode === 2 && d.chg) {"
+                        /* 3. Charge Stats */
+                        "document.getElementById('chg_energy').innerText = d.chg.nrg + ' Wh';"
+                        "document.getElementById('chg_acc_energy').innerText = d.chg.acc + ' Wh';"
+                    "}"
+
                 "}).catch(e => console.log('Data error', e));"
             "}, 1000);"
         "}"
 
+        // ... (Keep existing functions below)
         "function stopDataPolling() {"
             "if(dataInterval) clearInterval(dataInterval);"
             "document.getElementById('monitorStatus').innerText = 'Paused (Flashing)';"

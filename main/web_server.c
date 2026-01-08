@@ -11,9 +11,16 @@
 
 #include "app_shared.h" 
 #include "web_page.h"     
-#include "can_manager.h"  
+#include "can_manager.h"
+#include "bms_data.h" 
 
 static const char *TAG = "WEB";
+
+// --- GLOBALS ---
+NormalData g_normal_data = {0};
+DebugData  g_debug_data  = {0};
+ChargeData g_charge_data = {0};
+volatile ViewMode current_view_mode = VIEW_NORMAL;
 
 volatile bool SYSTEM_IS_BUSY = false;
 uint8_t *firmware_buffer = NULL;
@@ -149,12 +156,11 @@ static esp_err_t status_get_handler(httpd_req_t *req) {
 }
 
 static esp_err_t data_get_handler(httpd_req_t *req) {
+    // 1. Prepare Raw Strings (Card 1)
     char str32[40];
     char str69[40];
-    
     uint32_t now = xTaskGetTickCount();
     
-    // Check Age for ID 32 (Timeout 3 seconds)
     if ((now - last_tick_32) < pdMS_TO_TICKS(3000)) {
         snprintf(str32, 40, "%02X %02X %02X %02X %02X %02X %02X %02X", 
             data_0x32[0], data_0x32[1], data_0x32[2], data_0x32[3], 
@@ -163,7 +169,6 @@ static esp_err_t data_get_handler(httpd_req_t *req) {
         strcpy(str32, "-- -- -- -- -- -- -- --");
     }
 
-    // Check Age for ID 69 (Timeout 3 seconds)
     if ((now - last_tick_69) < pdMS_TO_TICKS(3000)) {
         snprintf(str69, 40, "%02X %02X %02X %02X %02X %02X %02X %02X", 
             data_0x69[0], data_0x69[1], data_0x69[2], data_0x69[3], 
@@ -172,11 +177,94 @@ static esp_err_t data_get_handler(httpd_req_t *req) {
         strcpy(str69, "-- -- -- -- -- -- -- --");
     }
     
-    char resp[200];
-    snprintf(resp, 200, "{\"id32\": \"%s\", \"id69\": \"%s\"}", str32, str69);
+    // 2. Build JSON
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "id32", str32);
+    cJSON_AddStringToObject(root, "id69", str69);
+    cJSON_AddNumberToObject(root, "mode", current_view_mode);
+    cJSON_AddBoolToObject(root, "busy", SYSTEM_IS_BUSY);
+
+    if (!SYSTEM_IS_BUSY) {
+        if (current_view_mode == VIEW_NORMAL) {
+            cJSON *norm = cJSON_CreateObject();
+            cJSON_AddNumberToObject(norm, "pack_v", g_normal_data.pack_voltage);
+            cJSON_AddNumberToObject(norm, "curr", g_normal_data.current);
+            cJSON_AddNumberToObject(norm, "soc", g_normal_data.soc);
+            cJSON_AddNumberToObject(norm, "soh", g_normal_data.soh);
+            cJSON_AddNumberToObject(norm, "min_c", g_normal_data.min_cell_v);
+            cJSON_AddNumberToObject(norm, "max_c", g_normal_data.max_cell_v);
+            cJSON_AddNumberToObject(norm, "max_t", g_normal_data.max_temp);
+            cJSON_AddNumberToObject(norm, "cyc", g_normal_data.cycles);
+            cJSON_AddNumberToObject(norm, "t80", g_normal_data.time_to_80);
+            cJSON_AddNumberToObject(norm, "t100", g_normal_data.time_to_100);
+            cJSON_AddNumberToObject(norm, "op", g_normal_data.op_mode);
+            cJSON_AddNumberToObject(norm, "err", g_normal_data.error_status);
+            cJSON_AddItemToObject(root, "norm", norm);
+        }
+        else if (current_view_mode == VIEW_DEBUG) {
+            cJSON *dbg = cJSON_CreateObject();
+            
+            // Serialize 16-bit Cells
+            cJSON *j_cells = cJSON_CreateArray();
+            for(int i=0; i<24; i++) {
+                cJSON_AddItemToArray(j_cells, cJSON_CreateNumber(g_debug_data.cells[i]));
+            }
+            cJSON_AddItemToObject(dbg, "cells", j_cells);
+
+            // Serialize 8-bit Temps
+            cJSON *j_temps = cJSON_CreateArray();
+            for(int i=0; i<6; i++) {
+                cJSON_AddItemToArray(j_temps, cJSON_CreateNumber(g_debug_data.temps[i]));
+            }
+            cJSON_AddItemToObject(dbg, "temps", j_temps);
+            cJSON_AddItemToObject(root, "debug", dbg);
+        }
+        else if (current_view_mode == VIEW_CHARGE) {
+            cJSON *chg = cJSON_CreateObject();
+            cJSON_AddNumberToObject(chg, "nrg", g_charge_data.charge_energy);
+            cJSON_AddNumberToObject(chg, "acc", g_charge_data.acc_charge_energy);
+            cJSON_AddItemToObject(root, "chg", chg);
+        }
+    }
+
+    const char *resp_str = cJSON_PrintUnformatted(root);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_send(req, resp_str, strlen(resp_str));
+    
+    cJSON_Delete(root);
+    free((void*)resp_str);
+    return ESP_OK;
+}
+
+static esp_err_t set_mode_post_handler(httpd_req_t *req) {
+    if (SYSTEM_IS_BUSY) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Busy Flashing");
+        return ESP_FAIL;
+    }
+
+    char buf[100]; 
+    int ret = httpd_req_recv(req, buf, sizeof(buf) - 1);
+    if (ret <= 0) return ESP_FAIL;
+    buf[ret] = '\0';
+
+    cJSON *root = cJSON_Parse(buf);
+    if (!root) return ESP_FAIL;
+
+    cJSON *j_mode = cJSON_GetObjectItem(root, "mode");
+    if (j_mode) {
+        int m = j_mode->valueint;
+        if (m >= 0 && m <= 2) {
+            current_view_mode = (ViewMode)m;
+            memset(&g_normal_data, 0, sizeof(NormalData));
+            memset(&g_debug_data, 0, sizeof(DebugData));
+            memset(&g_charge_data, 0, sizeof(ChargeData));
+            ESP_LOGI(TAG, "Switched to Mode: %d", m);
+        }
+    }
+    cJSON_Delete(root);
     
     httpd_resp_set_type(req, "application/json");
-    httpd_resp_send(req, resp, strlen(resp));
+    httpd_resp_send(req, "{\"status\": \"ok\"}", HTTPD_RESP_USE_STRLEN);
     return ESP_OK;
 }
 
@@ -193,7 +281,6 @@ static esp_err_t reset_post_handler(httpd_req_t *req) {
     return ESP_OK;
 }
 
-// [NEW] Custom CAN Handler - The only necessary addition
 static esp_err_t send_can_post_handler(httpd_req_t *req) {
     if (SYSTEM_IS_BUSY) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "System Busy Flashing");
@@ -288,9 +375,11 @@ httpd_handle_t start_webserver(void) {
         httpd_uri_t uri_reset = { .uri = "/api/reset", .method = HTTP_POST, .handler = reset_post_handler };
         httpd_register_uri_handler(server, &uri_reset);
 
-        // [NEW] Custom CAN URI Registration
         httpd_uri_t uri_send_can = { .uri = "/api/send_can", .method = HTTP_POST, .handler = send_can_post_handler };
         httpd_register_uri_handler(server, &uri_send_can);
+        
+        httpd_uri_t uri_set_mode = { .uri = "/api/set_mode", .method = HTTP_POST, .handler = set_mode_post_handler };
+        httpd_register_uri_handler(server, &uri_set_mode);
     }
     return server;
 }

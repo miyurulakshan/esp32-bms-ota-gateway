@@ -5,9 +5,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
+#include "bms_data.h" // [NEW] Include the structs
 
-// --- SHARED GLOBALS ---
-
+// --- EXISTING GLOBALS ---
 extern volatile bool SYSTEM_IS_BUSY;
 extern uint8_t *firmware_buffer;
 extern size_t firmware_len;
@@ -16,10 +16,18 @@ extern volatile uint32_t ota_sent_bytes;
 extern char ota_status_msg[32];
 extern volatile int bms_status_code; 
 
-// [NEW] Live Data & Timestamps
 extern uint8_t data_0x32[8];
 extern uint8_t data_0x69[8];
-extern volatile uint32_t last_tick_32; // <--- NEW
-extern volatile uint32_t last_tick_69; // <--- NEW
+extern volatile uint32_t last_tick_32; 
+extern volatile uint32_t last_tick_69; 
+
+// --- [NEW] PARSED DATA GLOBALS ---
+// These hold the "Sorted" data ready for the web interface
+extern NormalData g_normal_data;
+extern DebugData  g_debug_data;
+extern ChargeData g_charge_data;
+
+// The Mode Selector (Controlled by Web, Read by CAN)
+extern volatile ViewMode current_view_mode;
 
 #endif // APP_SHARED_H
