@@ -22,7 +22,7 @@ typedef struct {
     uint16_t min_cell_v;        // Case 0
     uint16_t max_cell_v;        // Case 0
     int8_t   max_temp;          // Case 0
-    float    cycles;            // Case 3 (32-bit float)
+    // float cycles; <--- REMOVED
     
     // Times calculated as (Hours * 60) + Minutes
     uint16_t time_to_80;        // Case 1

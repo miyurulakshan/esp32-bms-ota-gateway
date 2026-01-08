@@ -115,8 +115,7 @@ void monitor_task(void *arg) {
                             // [Byte 1] fixSetG (Error)
                             g_normal_data.error_status = d[1];
                             // [Bytes 2-3] 0
-                            // [Bytes 4-7] Coulomb Count (Cycles) - Float
-                            memcpy(&g_normal_data.cycles, &d[4], 4);
+                            // [Bytes 4-7] Coulomb Count (Cycles) - Removed
                             break;
                     }
                 }

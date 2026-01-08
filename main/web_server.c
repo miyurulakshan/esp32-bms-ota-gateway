@@ -194,7 +194,7 @@ static esp_err_t data_get_handler(httpd_req_t *req) {
             cJSON_AddNumberToObject(norm, "min_c", g_normal_data.min_cell_v);
             cJSON_AddNumberToObject(norm, "max_c", g_normal_data.max_cell_v);
             cJSON_AddNumberToObject(norm, "max_t", g_normal_data.max_temp);
-            cJSON_AddNumberToObject(norm, "cyc", g_normal_data.cycles);
+            // Removed "cyc" field
             cJSON_AddNumberToObject(norm, "t80", g_normal_data.time_to_80);
             cJSON_AddNumberToObject(norm, "t100", g_normal_data.time_to_100);
             cJSON_AddNumberToObject(norm, "op", g_normal_data.op_mode);

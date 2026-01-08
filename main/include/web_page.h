@@ -60,6 +60,8 @@ const char* index_html =
         
         /* --- GRID CSS --- */
         ".grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }"
+        ".grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }" /* Added for Min/Max/Temp */
+        ".grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }" /* Added for Time/Status */
         ".grid-cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }"
         ".cell-box { text-align: center; padding: 5px; font-size: 12px; }"
         ".mini-label { font-size: 10px; color: #666; display: block; }"
@@ -96,28 +98,31 @@ const char* index_html =
             "</div>"
         "</div>"
         
-        /* CARD A: NORMAL DATA (Visible by default) */
+        /* CARD A: NORMAL DATA (Reorganized Layout) */
         "<div class='card' id='card_normal'>"
             "<h2>A. Normal Data (From ID 0x32)</h2>"
+            
+            /* ROW 1: Main Pack Stats (4 Columns) */
             "<div class='grid-4'>"
                  "<div><span class='data-label'>Pack Voltage (V)</span><div id='norm_pack_v' class='data-box'>--</div></div>"
                  "<div><span class='data-label'>Current (A)</span><div id='norm_current' class='data-box'>--</div></div>"
                  "<div><span class='data-label'>SOC %</span><div id='norm_soc' class='data-box'>--</div></div>"
                  "<div><span class='data-label'>SOH %</span><div id='norm_soh' class='data-box'>--</div></div>"
             "</div>"
-            "<div class='grid-4' style='margin-top:10px;'>"
+            
+            /* ROW 2: Cell Health (3 Columns - No Gaps) */
+            "<div class='grid-3' style='margin-top:10px;'>"
                  "<div><span class='data-label'>Min Cell (V)</span><div id='norm_min_cell' class='data-box'>--</div></div>"
                  "<div><span class='data-label'>Max Cell (V)</span><div id='norm_max_cell' class='data-box'>--</div></div>"
                  "<div><span class='data-label'>Max Temp (C)</span><div id='norm_max_temp' class='data-box'>--</div></div>"
-                 "<div><span class='data-label'>Cycles</span><div id='norm_cyc_cnt' class='data-box'>--</div></div>"
             "</div>"
-            "<div class='row' style='margin-top:10px;'>"
-                 "<div class='col'><span class='data-label'>Time to 80%</span><div id='norm_time80' class='data-box'>--:--</div></div>"
-                 "<div class='col'><span class='data-label'>Time to 100%</span><div id='norm_time100' class='data-box'>--:--</div></div>"
-            "</div>"
-            "<div class='row' style='margin-top:10px;'>"
-                 "<div class='col'><span class='data-label'>Op Mode</span><div id='norm_op_mode' class='data-box'>--</div></div>"
-                 "<div class='col'><span class='data-label'>Error Status</span><div id='norm_error' class='data-box'>--</div></div>"
+            
+            /* ROW 3: Time & Status (2 Columns x 2 Rows) */
+            "<div class='grid-2' style='margin-top:10px;'>"
+                 "<div><span class='data-label'>Time to 80%</span><div id='norm_time80' class='data-box'>--:--</div></div>"
+                 "<div><span class='data-label'>Time to 100%</span><div id='norm_time100' class='data-box'>--:--</div></div>"
+                 "<div><span class='data-label'>Op Mode</span><div id='norm_op_mode' class='data-box'>--</div></div>"
+                 "<div><span class='data-label'>Error Status</span><div id='norm_error' class='data-box'>--</div></div>"
             "</div>"
         "</div>"
 
@@ -368,7 +373,7 @@ const char* index_html =
                         "document.getElementById('norm_max_cell').innerText = (d.norm.max_c * 0.001).toFixed(3);"
                         
                         "document.getElementById('norm_max_temp').innerText = d.norm.max_t;"
-                        "document.getElementById('norm_cyc_cnt').innerText = d.norm.cyc.toFixed(1);"
+                        /* REMOVED: document.getElementById('norm_cyc_cnt').innerText = d.norm.cyc.toFixed(1); */
                         "document.getElementById('norm_op_mode').innerText = '0x' + d.norm.op.toString(16);"
                         "document.getElementById('norm_error').innerText = '0x' + d.norm.err.toString(16);"
                         
