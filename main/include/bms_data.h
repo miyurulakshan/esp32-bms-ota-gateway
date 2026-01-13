@@ -30,6 +30,9 @@ typedef struct {
     
     uint8_t  op_mode;           // Case 0
     uint8_t  error_status;      // Case 0,1,2,3 (fixSetG)
+    
+    // [NEW] Added for Charge Error (fixSetChrg) from Case 1
+    uint8_t  charge_error;      
 } NormalData;
 
 // 2. Debug Mode Data (24 Cells, 6 Temps)

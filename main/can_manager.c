@@ -94,7 +94,12 @@ void monitor_task(void *arg) {
                             g_normal_data.error_status = d[1];
                             // [Bytes 2-3] Time to 80% (Hrs, Mins)
                             g_normal_data.time_to_80 = (d[2] * 60) + d[3];
-                            // [Byte 4] is 130 (Marker), [Byte 5] fixSetChrg
+                            
+                            // [Byte 4] is 130 (Marker)
+                            
+                            // [Byte 5] fixSetChrg (Charge Error) -> [NEW]
+                            g_normal_data.charge_error = d[5];
+
                             // [Bytes 6-7] Total Pack Voltage
                             g_normal_data.pack_voltage = d[6] | (d[7] << 8);
                             break;

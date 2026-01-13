@@ -199,6 +199,10 @@ static esp_err_t data_get_handler(httpd_req_t *req) {
             cJSON_AddNumberToObject(norm, "t100", g_normal_data.time_to_100);
             cJSON_AddNumberToObject(norm, "op", g_normal_data.op_mode);
             cJSON_AddNumberToObject(norm, "err", g_normal_data.error_status);
+
+            // [NEW] Added Charge Error
+            cJSON_AddNumberToObject(norm, "chg_err", g_normal_data.charge_error);
+
             cJSON_AddItemToObject(root, "norm", norm);
         }
         else if (current_view_mode == VIEW_DEBUG) {

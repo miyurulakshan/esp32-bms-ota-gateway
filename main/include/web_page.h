@@ -117,12 +117,13 @@ const char* index_html =
                  "<div><span class='data-label'>Max Temp (C)</span><div id='norm_max_temp' class='data-box'>--</div></div>"
             "</div>"
             
-            /* ROW 3: Time & Status (2 Columns x 2 Rows) */
+            /* ROW 3: Time & Status (2 Columns x 2 Rows + NEW Charge Error) */
             "<div class='grid-2' style='margin-top:10px;'>"
                  "<div><span class='data-label'>Time to 80%</span><div id='norm_time80' class='data-box'>--:--</div></div>"
                  "<div><span class='data-label'>Time to 100%</span><div id='norm_time100' class='data-box'>--:--</div></div>"
                  "<div><span class='data-label'>Op Mode</span><div id='norm_op_mode' class='data-box'>--</div></div>"
                  "<div><span class='data-label'>Error Status</span><div id='norm_error' class='data-box'>--</div></div>"
+                 "<div><span class='data-label'>Charge Error</span><div id='norm_chg_error' class='data-box'>--</div></div>"
             "</div>"
         "</div>"
 
@@ -376,6 +377,10 @@ const char* index_html =
                         /* REMOVED: document.getElementById('norm_cyc_cnt').innerText = d.norm.cyc.toFixed(1); */
                         "document.getElementById('norm_op_mode').innerText = '0x' + d.norm.op.toString(16);"
                         "document.getElementById('norm_error').innerText = '0x' + d.norm.err.toString(16);"
+                        
+                        /* NEW: Charge Error (Safe Check) */
+                        "let cErr = (d.norm.chg_err !== undefined) ? d.norm.chg_err : 0;"
+                        "document.getElementById('norm_chg_error').innerText = '0x' + cErr.toString(16);"
                         
                         /* Format Time */
                         "let t80_h = Math.floor(d.norm.t80 / 60); let t80_m = d.norm.t80 % 60;"
