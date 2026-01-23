@@ -1,27 +1,51 @@
 /******************************************************************************
- * File Name   : main.c
- * Author      : Miyuru
- * Created On  : 2025-12-19
- * Description : ESP32 Wireless BMS Flasher & Monitor
- * Version     : 1.0.0
+ * File Name    : main.c
+ * Author       : Miyuru Lakshan
+ * Created On   : 2026-01-10
+ * Description  : ESP32 Wireless BMS Flasher & Monitor (Master Entry Point)
+ * Version      : 1.0.0
  *
- * Notes:
- * - Initializes ESP32 WiFi in SoftAP mode.
- * - Starts Web Server for OTA Firmware Uploads & Live Monitoring.
- * - Manages CAN Bus (TWAI) in two modes:
- * * Monitor Mode: Passive listening for BMS Data (0x32, 0x69).
- * * Flash Mode: Active firmware update protocol.
- * - Supports Custom CAN Message transmission via Web API.
- * - Targeted for Espressif ESP32 Microcontrollers (ESP-IDF).
+ * System Overview:
+ * This firmware transforms an ESP32 into a wireless bridge for Battery 
+ * Management Systems (BMS). It creates a WiFi Access Point to serve a 
+ * web-based dashboard for live telemetry and Over-The-Air (OTA) firmware 
+ * updates via the CAN bus.
+ *
+ * Detailed Functionality:
+ * 1. WiFi & Network (Kconfig):
+ * - Operating Mode: SoftAP (Access Point).
+ * - Config: SSID, Password, and Channel defined in project configuration.
+ *
+ * 2. Web Server (web_server.c):
+ * - [cite_start]Serves a Single Page Application (SPA) embedded in 'web_page.h'[cite: 2].
+ * - API Endpoints:
+ * * /api/data   : Streams live BMS telemetry (JSON).
+ * * /api/upload : Receives firmware (.hex), verifies SHA-256 hash.
+ * * /api/flash  : Initiates the CAN flashing state machine.
+ * * /api/send_can : Injects custom CAN frames via user request.
+ *
+ * 3. CAN Bus Manager (can_manager.c):
+ * - Driver: ESP-IDF TWAI (Two-Wire Automotive Interface).
+ * - Mode A: Monitor (Passive)
+ * * [cite_start]Listens for ID 0x032 (Normal Data) and 0x069 (Debug/Cells)[cite: 4, 5].
+ * * Parses multiplexed frames based on Byte 0 index.
+ * - Mode B: Flash (Active)
+ * * Implements a handshake protocol (Handshake -> Start -> Data -> Ack).
+ * * Handles firmware block transfer with CRC checksums.
+ *
+ * 4. Data Structures (bms_data.h):
+ * - Organizes raw CAN bytes into:
+ * * NormalData: Pack V, Current, SOC, SOH, Min/Max Cells.
+ * * DebugData: Individual cell voltages (24 cells) and temperatures.
+ * * [cite_start]ChargeData: Energy counters[cite: 3].
  *
  * Change Log:
- * Date        Version   Author          Description
+ * Date        Version    Author          Description
  * ----------  ---------  ---------       -------------------------------
- * 2025-12-19  1.0.0      Miyuru          Initial creation of Wireless 
- * BMS Flasher firmware.
+ * 2025-12-19  1.0.0      Miyuru Lakshan         Initial release. Integrated 
+ * WiFi SoftAP, Web Server, and 
+ * dual-mode CAN driver logic.
  ******************************************************************************/
-
-
 
 #include "nvs_flash.h"
 #include "esp_wifi.h"

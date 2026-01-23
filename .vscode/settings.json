@@ -1,5 +1,5 @@
 {
-  "idf.portWin": "COM9",
+  "idf.portWin": "COM14",
   "idf.flashType": "UART",
   "idf.customExtraVars": {
     "IDF_TARGET": "esp32"
