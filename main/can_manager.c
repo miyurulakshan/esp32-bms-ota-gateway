@@ -97,7 +97,7 @@ void monitor_task(void *arg) {
                             
                             // [Byte 4] is 130 (Marker)
                             
-                            // [Byte 5] fixSetChrg (Charge Error) -> [NEW]
+                            // [Byte 5] fixSetChrg (Charge Error)
                             g_normal_data.charge_error = d[5];
 
                             // [Bytes 6-7] Total Pack Voltage
@@ -119,8 +119,9 @@ void monitor_task(void *arg) {
                         case 3:
                             // [Byte 1] fixSetG (Error)
                             g_normal_data.error_status = d[1];
-                            // [Bytes 2-3] 0
-                            // [Bytes 4-7] Coulomb Count (Cycles) - Removed
+                            g_normal_data.current_moving_avg = (int16_t)(d[2] | (d[3] << 8));
+                            // [Bytes 4-7] Coulomb Count (UInt32 Little Endian)
+                            g_normal_data.coulomb_count = d[4] | (d[5] << 8) | (d[6] << 16) | (d[7] << 24);
                             break;
                     }
                 }

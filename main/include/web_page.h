@@ -36,7 +36,7 @@ const char* index_html =
         ".checkbox-wrapper { display: flex; align-items: center; height: 45px; }"
         "input[type='checkbox'] { width: 20px; height: 20px; margin-right: 10px; cursor: pointer; }"
 
-        /* --- [RESTORED] STEPPER CSS --- */
+        /* --- STEPPER CSS --- */
         "#bms-stepper { display: flex; align-items: center; justify-content: center; padding: 15px; background: #2a2a3a; border-radius: 8px; margin-bottom: 15px; border: 1px solid #444; }"
         ".step-item { display: flex; align-items: center; opacity: 0.4; transition: 0.4s; }"
         ".step-circle { width: 35px; height: 35px; border-radius: 50%; background: #555; display: flex; align-items: center; justify-content: center; margin-right: 10px; font-weight: bold; }"
@@ -60,8 +60,8 @@ const char* index_html =
         
         /* --- GRID CSS --- */
         ".grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }"
-        ".grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }" /* Added for Min/Max/Temp */
-        ".grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }" /* Added for Time/Status */
+        ".grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }" 
+        ".grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }" 
         ".grid-cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }"
         ".cell-box { text-align: center; padding: 5px; font-size: 12px; }"
         ".mini-label { font-size: 10px; color: #666; display: block; }"
@@ -110,20 +110,26 @@ const char* index_html =
                  "<div><span class='data-label'>SOH %</span><div id='norm_soh' class='data-box'>--</div></div>"
             "</div>"
             
-            /* ROW 2: Cell Health (3 Columns - No Gaps) */
+            /* ROW 2: Cell Health (3 Columns) */
             "<div class='grid-3' style='margin-top:10px;'>"
                  "<div><span class='data-label'>Min Cell (V)</span><div id='norm_min_cell' class='data-box'>--</div></div>"
                  "<div><span class='data-label'>Max Cell (V)</span><div id='norm_max_cell' class='data-box'>--</div></div>"
                  "<div><span class='data-label'>Max Temp (C)</span><div id='norm_max_temp' class='data-box'>--</div></div>"
             "</div>"
             
-            /* ROW 3: Time & Status (2 Columns x 2 Rows + NEW Charge Error) */
+            /* ROW 3: Time & Status (2 Columns x 3 Rows) */
             "<div class='grid-2' style='margin-top:10px;'>"
                  "<div><span class='data-label'>Time to 80%</span><div id='norm_time80' class='data-box'>--:--</div></div>"
                  "<div><span class='data-label'>Time to 100%</span><div id='norm_time100' class='data-box'>--:--</div></div>"
+                 
                  "<div><span class='data-label'>Op Mode</span><div id='norm_op_mode' class='data-box'>--</div></div>"
                  "<div><span class='data-label'>Error Status</span><div id='norm_error' class='data-box'>--</div></div>"
+                 
                  "<div><span class='data-label'>Charge Error</span><div id='norm_chg_error' class='data-box'>--</div></div>"
+                 "<div><span class='data-label'>M.avg L cell V (V)</span><div id='norm_c_avg' class='data-box'>--</div></div>"
+                 
+                 /* [NEW] Coulomb Count */
+                 "<div><span class='data-label'>Coulomb Count</span><div id='norm_coulomb' class='data-box'>--</div></div>"
             "</div>"
         "</div>"
 
@@ -356,43 +362,44 @@ const char* index_html =
                     "document.getElementById('val32').innerText = d.id32;"
                     "document.getElementById('val69').innerText = d.id69;"
                     
-                    /* NEW: Intelligent Parsing for Data Modes */
+                    /* Intelligent Parsing for Data Modes */
                     "if (d.mode === 0 && d.norm) {" 
                         /* 1. Normal Mode (Aggregated from ID 0x32) */
                         
-                        /* [FIXED] Pack Voltage: * 0.1 */
                         "document.getElementById('norm_pack_v').innerText = (d.norm.pack_v * 0.1).toFixed(2);"
-                        
-                        /* [FIXED] Current: / 100 */
                         "document.getElementById('norm_current').innerText = (d.norm.curr / 100).toFixed(1);" 
                         
                         "document.getElementById('norm_soc').innerText = d.norm.soc + ' %';"
                         "document.getElementById('norm_soh').innerText = d.norm.soh + ' %';"
                         
-                        /* [FIXED] Min/Max Cells: * 0.001 to convert mV -> V */
                         "document.getElementById('norm_min_cell').innerText = (d.norm.min_c * 0.001).toFixed(3);"
                         "document.getElementById('norm_max_cell').innerText = (d.norm.max_c * 0.001).toFixed(3);"
-                        
                         "document.getElementById('norm_max_temp').innerText = d.norm.max_t;"
-                        /* REMOVED: document.getElementById('norm_cyc_cnt').innerText = d.norm.cyc.toFixed(1); */
+                        
                         "document.getElementById('norm_op_mode').innerText = '0x' + d.norm.op.toString(16);"
                         "document.getElementById('norm_error').innerText = '0x' + d.norm.err.toString(16);"
                         
-                        /* NEW: Charge Error (Safe Check) */
                         "let cErr = (d.norm.chg_err !== undefined) ? d.norm.chg_err : 0;"
                         "document.getElementById('norm_chg_error').innerText = '0x' + cErr.toString(16);"
                         
-                        /* Format Time */
+                        "if(d.norm.c_avg !== undefined) {"
+                             "document.getElementById('norm_c_avg').innerText = (d.norm.c_avg / 1000).toFixed(3);"
+                        "}"
+
+                        /* [NEW] Update Coulomb Count */
+                        "if(d.norm.coulomb !== undefined) {"
+                             "document.getElementById('norm_coulomb').innerText = d.norm.coulomb;"
+                        "}"
+                        
                         "let t80_h = Math.floor(d.norm.t80 / 60); let t80_m = d.norm.t80 % 60;"
                         "document.getElementById('norm_time80').innerText = t80_h + 'h ' + t80_m + 'm';"
                         "let t100_h = Math.floor(d.norm.t100 / 60); let t100_m = d.norm.t100 % 60;"
                         "document.getElementById('norm_time100').innerText = t100_h + 'h ' + t100_m + 'm';"
                     "}"
                     "else if (d.mode === 1 && d.debug) {"
-                        /* 2. Debug Mode (Cells & Temps) */
+                        /* 2. Debug Mode */
                         "for(let i=0; i<24; i++) {"
                             "let el = document.getElementById('db_c' + (i+1));"
-                            /* [FIXED] Apply 0.0001 factor to convert RAW -> V */
                             "if(el) el.innerText = (d.debug.cells[i] * 0.0001).toFixed(3);"
                         "}"
                         "for(let i=0; i<6; i++) {"

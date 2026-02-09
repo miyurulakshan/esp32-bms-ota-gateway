@@ -189,19 +189,20 @@ static esp_err_t data_get_handler(httpd_req_t *req) {
             cJSON *norm = cJSON_CreateObject();
             cJSON_AddNumberToObject(norm, "pack_v", g_normal_data.pack_voltage);
             cJSON_AddNumberToObject(norm, "curr", g_normal_data.current);
+            cJSON_AddNumberToObject(norm, "c_avg", g_normal_data.current_moving_avg);
             cJSON_AddNumberToObject(norm, "soc", g_normal_data.soc);
             cJSON_AddNumberToObject(norm, "soh", g_normal_data.soh);
             cJSON_AddNumberToObject(norm, "min_c", g_normal_data.min_cell_v);
             cJSON_AddNumberToObject(norm, "max_c", g_normal_data.max_cell_v);
             cJSON_AddNumberToObject(norm, "max_t", g_normal_data.max_temp);
-            // Removed "cyc" field
             cJSON_AddNumberToObject(norm, "t80", g_normal_data.time_to_80);
             cJSON_AddNumberToObject(norm, "t100", g_normal_data.time_to_100);
             cJSON_AddNumberToObject(norm, "op", g_normal_data.op_mode);
             cJSON_AddNumberToObject(norm, "err", g_normal_data.error_status);
-
-            // [NEW] Added Charge Error
             cJSON_AddNumberToObject(norm, "chg_err", g_normal_data.charge_error);
+            
+            // [NEW] Coulomb Count (Cast to double for JSON safety)
+            cJSON_AddNumberToObject(norm, "coulomb", (double)g_normal_data.coulomb_count);
 
             cJSON_AddItemToObject(root, "norm", norm);
         }

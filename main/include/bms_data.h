@@ -22,17 +22,20 @@ typedef struct {
     uint16_t min_cell_v;        // Case 0
     uint16_t max_cell_v;        // Case 0
     int8_t   max_temp;          // Case 0
-    // float cycles; <--- REMOVED
+
+    int16_t  current_moving_avg; // Case 3
     
+    // [NEW] Coulomb Count from Case 3 (Bytes 4-7)
+    uint32_t coulomb_count; 
+
     // Times calculated as (Hours * 60) + Minutes
     uint16_t time_to_80;        // Case 1
     uint16_t time_to_100;       // Case 2
     
     uint8_t  op_mode;           // Case 0
-    uint8_t  error_status;      // Case 0,1,2,3 (fixSetG)
+    uint8_t  error_status;      // Case 0,1,2,3 
     
-    // [NEW] Added for Charge Error (fixSetChrg) from Case 1
-    uint8_t  charge_error;      
+    uint8_t  charge_error;      // Case 1
 } NormalData;
 
 // 2. Debug Mode Data (24 Cells, 6 Temps)

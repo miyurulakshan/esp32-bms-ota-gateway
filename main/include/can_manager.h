@@ -20,3 +20,6 @@ void stop_can_driver(void);
 esp_err_t send_custom_can(uint32_t id, bool is_extended, uint8_t *data, uint8_t len);
 
 #endif // CAN_MANAGER_H
+
+
+
