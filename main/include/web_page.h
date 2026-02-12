@@ -25,6 +25,8 @@ const char* index_html =
         ".btn:disabled { background: #555; color: #888; cursor: not-allowed; }"
         ".btn-red { background: #ff4444; color: white; margin-top: 10px; }"
         ".btn-red:hover { background: #cc0000; }"
+        ".btn-blue { background: #007bff; color: white; margin-top: 10px; }"
+        ".btn-blue:hover { background: #0056b3; }"
         ".progress-bg { width: 100%; background-color: #444; border-radius: 5px; margin-top: 15px; height: 30px; overflow: hidden; position: relative; }"
         ".progress-fill { width: 0%; height: 100%; background-color: #00ff88; transition: width 0.5s; }"
         ".progress-text { position: absolute; width: 100%; height: 100%; top: 0; left: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: bold; mix-blend-mode: difference; }"
@@ -65,6 +67,13 @@ const char* index_html =
         ".grid-cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }"
         ".cell-box { text-align: center; padding: 5px; font-size: 12px; }"
         ".mini-label { font-size: 10px; color: #666; display: block; }"
+        
+        /* --- RECORDER CSS --- */
+        ".rec-controls { display: flex; gap: 10px; margin-top: 15px; border-top: 1px solid #444; padding-top: 15px; }"
+        ".rec-info { text-align: center; font-size: 12px; color: #aaa; margin-top: 5px; font-family: monospace; }"
+        ".blink { animation: blinker 1s linear infinite; color: #ff4444; font-weight: bold; }"
+        "@keyframes blinker { 50% { opacity: 0; } }"
+
     "</style>"
 "</head>"
 "<body>"
@@ -98,7 +107,7 @@ const char* index_html =
             "</div>"
         "</div>"
         
-        /* CARD A: NORMAL DATA (Reorganized Layout) */
+        /* CARD A: NORMAL DATA (Reorganized Layout + RECORDER) */
         "<div class='card' id='card_normal'>"
             "<h2>A. Normal Data (From ID 0x32)</h2>"
             
@@ -130,6 +139,15 @@ const char* index_html =
                  
                  /* [NEW] Coulomb Count */
                  "<div><span class='data-label'>Coulomb Count</span><div id='norm_coulomb' class='data-box'>--</div></div>"
+            "</div>"
+
+            /* [NEW] RECORDER UI */
+            "<div class='rec-controls'>"
+                "<button class='btn btn-red' id='btnRecord' onclick='toggleRecord()'>Start Recording</button>"
+                "<button class='btn btn-blue' id='btnDownload' onclick='downloadCSV()' disabled>Download CSV</button>"
+            "</div>"
+            "<div class='rec-info'>"
+                "Status: <span id='recStatus'>Idle</span> | Points: <span id='recCount'>0</span>"
             "</div>"
         "</div>"
 
@@ -256,6 +274,10 @@ const char* index_html =
         "let isFlashing = false;"
         "let pollInterval = null;"
         "let dataInterval = null;"
+        
+        /* [NEW] Recording Variables */
+        "let isRecording = false;"
+        "let recordedData = [];"
 
         "window.onload = function() {"
             "fetch('/api/status')"
@@ -346,6 +368,46 @@ const char* index_html =
                 "setTimeout(() => { btn.disabled = false; btn.innerText = originalText; }, 1000);"
             "});"
         "}"
+        
+        /* [NEW] Recording Functions */
+        "function toggleRecord() {"
+            "isRecording = !isRecording;"
+            "let btn = document.getElementById('btnRecord');"
+            "let status = document.getElementById('recStatus');"
+            
+            "if(isRecording) {"
+                "recordedData = [];" // Clear old buffer on new start
+                "document.getElementById('recCount').innerText = '0';"
+                "btn.innerText = 'Stop Recording';"
+                "status.innerText = 'Recording...';"
+                "status.classList.add('blink');"
+                "document.getElementById('btnDownload').disabled = true;"
+            "} else {"
+                "btn.innerText = 'Start Recording';"
+                "status.innerText = 'Stopped';"
+                "status.classList.remove('blink');"
+                "if(recordedData.length > 0) document.getElementById('btnDownload').disabled = false;"
+            "}"
+        "}"
+        
+        "function downloadCSV() {"
+             "if(recordedData.length === 0) { alert('No data to download'); return; }"
+             
+             "let csvContent = 'data:text/csv;charset=utf-8,';"
+             "csvContent += 'Time,Pack_V,Current,Avg_I,Coulomb,SOC,SOH,Min_Cell,Max_Cell,Temp,Error\\n';"
+             
+             "recordedData.forEach(function(row) {"
+                 "csvContent += row.join(',') + '\\n';"
+             "});"
+             
+             "let encodedUri = encodeURI(csvContent);"
+             "let link = document.createElement('a');"
+             "link.setAttribute('href', encodedUri);"
+             "link.setAttribute('download', 'BMS_Log_' + new Date().toISOString().slice(0,19).replace(/:/g,'-') + '.csv');"
+             "document.body.appendChild(link);" 
+             "link.click();"
+             "document.body.removeChild(link);"
+        "}"
 
         "function startDataPolling() {"
             "if(dataInterval) clearInterval(dataInterval);"
@@ -366,14 +428,22 @@ const char* index_html =
                     "if (d.mode === 0 && d.norm) {" 
                         /* 1. Normal Mode (Aggregated from ID 0x32) */
                         
-                        "document.getElementById('norm_pack_v').innerText = (d.norm.pack_v * 0.1).toFixed(2);"
-                        "document.getElementById('norm_current').innerText = (d.norm.curr / 100).toFixed(1);" 
+                        "let pv = (d.norm.pack_v * 0.1).toFixed(2);"
+                        "let cur = (d.norm.curr / 100).toFixed(1);"
+                        "let avg_i = (d.norm.c_avg !== undefined) ? (d.norm.c_avg / 1000).toFixed(3) : '0';"
+                        "let coul = (d.norm.coulomb !== undefined) ? d.norm.coulomb : '0';"
+                        
+                        "document.getElementById('norm_pack_v').innerText = pv;"
+                        "document.getElementById('norm_current').innerText = cur;" 
                         
                         "document.getElementById('norm_soc').innerText = d.norm.soc + ' %';"
                         "document.getElementById('norm_soh').innerText = d.norm.soh + ' %';"
                         
-                        "document.getElementById('norm_min_cell').innerText = (d.norm.min_c * 0.001).toFixed(3);"
-                        "document.getElementById('norm_max_cell').innerText = (d.norm.max_c * 0.001).toFixed(3);"
+                        "let min_c = (d.norm.min_c * 0.001).toFixed(3);"
+                        "let max_c = (d.norm.max_c * 0.001).toFixed(3);"
+                        
+                        "document.getElementById('norm_min_cell').innerText = min_c;"
+                        "document.getElementById('norm_max_cell').innerText = max_c;"
                         "document.getElementById('norm_max_temp').innerText = d.norm.max_t;"
                         
                         "document.getElementById('norm_op_mode').innerText = '0x' + d.norm.op.toString(16);"
@@ -382,19 +452,21 @@ const char* index_html =
                         "let cErr = (d.norm.chg_err !== undefined) ? d.norm.chg_err : 0;"
                         "document.getElementById('norm_chg_error').innerText = '0x' + cErr.toString(16);"
                         
-                        "if(d.norm.c_avg !== undefined) {"
-                             "document.getElementById('norm_c_avg').innerText = (d.norm.c_avg / 1000).toFixed(3);"
-                        "}"
+                        "document.getElementById('norm_c_avg').innerText = avg_i;"
+                        "document.getElementById('norm_coulomb').innerText = coul;"
 
-                        /* [NEW] Update Coulomb Count */
-                        "if(d.norm.coulomb !== undefined) {"
-                             "document.getElementById('norm_coulomb').innerText = d.norm.coulomb;"
-                        "}"
-                        
                         "let t80_h = Math.floor(d.norm.t80 / 60); let t80_m = d.norm.t80 % 60;"
                         "document.getElementById('norm_time80').innerText = t80_h + 'h ' + t80_m + 'm';"
                         "let t100_h = Math.floor(d.norm.t100 / 60); let t100_m = d.norm.t100 % 60;"
                         "document.getElementById('norm_time100').innerText = t100_h + 'h ' + t100_m + 'm';"
+                        
+                        /* [NEW] Recording Logic */
+                        "if(isRecording) {"
+                            "let now = new Date().toLocaleTimeString();"
+                            "let row = [now, pv, cur, avg_i, coul, d.norm.soc, d.norm.soh, min_c, max_c, d.norm.max_t, d.norm.err];"
+                            "recordedData.push(row);"
+                            "document.getElementById('recCount').innerText = recordedData.length;"
+                        "}"
                     "}"
                     "else if (d.mode === 1 && d.debug) {"
                         /* 2. Debug Mode */
@@ -414,7 +486,7 @@ const char* index_html =
                     "}"
 
                 "}).catch(e => console.log('Data error', e));"
-            "}, 1000);"
+            "}, 250); /* CHANGED FROM 1000 TO 250 (4Hz) */"
         "}"
 
         "function stopDataPolling() {"
@@ -463,7 +535,7 @@ const char* index_html =
             "var mathPow = Math.pow; var maxWord = mathPow(2, 32); "
             "var i, j; var result = ''; var words = []; var asciiBitLength = data.length * 8;"
             "var hash = [0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19];"
-            "var k = [0x428A2F98, 0x71374491, 0xB5C0FBCF, 0xE9B5DBA5, 0x3956C25B, 0x59F111F1, 0x923F82A4, 0xAB1C5ED5, 0xD807AA98, 0x12835B01, 0x243185BE, 0x550C7DC3, 0x72BE5D74, 0x80DEB1FE, 0x9BDC06A7, 0xC19BF174, 0xE49B69C1, 0xEFBE4786, 0x0FC19DC6, 0x240CA1CC, 0x2DE92C6F, 0x4A7484AA, 0x5CB0A9DC, 0x76F988DA, 0x983E5152, 0xA831C66D, 0xB00327C8, 0xBF597FC7, 0xC6E00BF3, 0xD5A79147, 0x06CA6351, 0x14292967, 0x27B70A85, 0x2E1B2138, 0x4D2C6DFC, 0x53380D13, 0x650A7354, 0x766A0ABB, 0x81C2C92E, 0x92722C85, 0xA2BFE8A1, 0xA81A664B, 0xC24B8B70, 0xC76C51A3, 0xD192E819, 0xD6990624, 0xF40E3585, 0x106AA070, 0x19A4C116, 0x1E376C08, 0x2748774C, 0x34B0BCB5, 0x391C0CB3, 0x4ED8AA4A, 0x5B9CCA4F, 0x682E6FF3, 0x748F82EE, 0x78A5636F, 0x84C87814, 0x8CC70208, 0x90BEFFFA, 0xA4506CEB, 0xBEF9A3F7, 0xC67178F2];"
+            "var k = [0x428A2F98, 0x71374491, 0xB5C0FBCF, 0xE9B5DBA5, 0x3956C25B, 0x59F111F1, 0x923F82A4, 0xAB1C5ED5, 0xD807AA98, 0x12835B01, 0x243185BE, 0x550C7DC3, 0x72BE5D74, 0x80DEB1FE, 0x9BDC06A7, 0xC19BF174, 0xE49B69C1, 0xEFBE4786, 0x0FC19DC6, 0x240CA1CC, 0x2DE92C6F, 0x4A7484AA, 0x5CB0A9DC, 0x76F988DA, 0x983E5152, 0xA831C66D, 0xB00327C8, 0xBF597FC7, 0xC6E00BF3, 0xD5A79147, 0x06CA6351, 0x14292967, 0x27B70A85, 0x2E1B2138, 0x4D2C6DFC, 0x53380D13, 0x650A7354, 0x766A0ABB, 0x81C2C92E, 0x92722C85, 0xA2BFE8A1, 0xA81A664B, 0xC24B8B70, 0xC76C51A3, 0xD192E819, 0xD6990624, 0xF40E3585, 0x106AA070, 0x19A4C116, 0x1E376C08, 0x1E376C08, 0x2748774C, 0x34B0BCB5, 0x391C0CB3, 0x4ED8AA4A, 0x5B9CCA4F, 0x682E6FF3, 0x748F82EE, 0x78A5636F, 0x84C87814, 0x8CC70208, 0x90BEFFFA, 0xA4506CEB, 0xBEF9A3F7, 0xC67178F2];"
             "var combined = new Uint8Array(data.length + 1 + 8 + (64 - (data.length + 9) % 64));"
             "combined.set(data); combined[data.length] = 0x80;"
             "var view = new DataView(combined.buffer); view.setUint32(combined.length - 4, asciiBitLength, false);"

@@ -1,5 +1,5 @@
 {
-  "idf.portWin": "COM10",
+  "idf.portWin": "COM14",
   "idf.flashType": "UART",
   "idf.customExtraVars": {
     "IDF_TARGET": "esp32"
@@ -9,5 +9,6 @@
     "--background-index",
     "--query-driver=**",
     "--compile-commands-dir=c:\\Users\\miyurul\\Desktop\\SP32_BMS_Updater\\build"
-  ]
+  ],
+  "idf.currentSetup": "C:\\Users\\miyurul\\esp\\v5.2\\esp-idf"
 }

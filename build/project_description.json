@@ -1,7 +1,7 @@
 {
     "version":            "1.2",
     "project_name":       "ESP32_BMS_Updater",
-    "project_version":    "b8a1c76-dirty",
+    "project_version":    "8d901ab-dirty",
     "project_path":       "C:/Users/miyurul/Desktop/SP32_BMS_Updater",
     "idf_path":           "C:/Users/miyurul/esp/v5.2/esp-idf",
     "build_dir":          "C:/Users/miyurul/Desktop/SP32_BMS_Updater/build",
