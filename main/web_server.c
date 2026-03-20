@@ -159,6 +159,11 @@ static esp_err_t data_get_handler(httpd_req_t *req) {
     // 1. Prepare Raw Strings (Card 1)
     char str32[40];
     char str69[40];
+    char str70[40];
+    char str31[40]; 
+    char str248[40]; 
+    char str238[40];
+
     uint32_t now = xTaskGetTickCount();
     
     if ((now - last_tick_32) < pdMS_TO_TICKS(3000)) {
@@ -176,13 +181,50 @@ static esp_err_t data_get_handler(httpd_req_t *req) {
     } else {
         strcpy(str69, "-- -- -- -- -- -- -- --");
     }
+
+    if ((now - last_tick_70) < pdMS_TO_TICKS(3000)) {
+        snprintf(str70, 40, "%02X %02X %02X %02X %02X %02X %02X %02X", 
+            data_0x70[0], data_0x70[1], data_0x70[2], data_0x70[3], 
+            data_0x70[4], data_0x70[5], data_0x70[6], data_0x70[7]);
+    } else {
+        strcpy(str70, "-- -- -- -- -- -- -- --");
+    }
+    if ((now - last_tick_31) < pdMS_TO_TICKS(3000)) {
+        snprintf(str31, 40, "%02X %02X %02X %02X %02X %02X %02X %02X", data_0x31[0], data_0x31[1], data_0x31[2], data_0x31[3], data_0x31[4], data_0x31[5], data_0x31[6], data_0x31[7]);
+    } else strcpy(str31, "-- -- -- -- -- -- -- --");
+
+    if ((now - last_tick_248) < pdMS_TO_TICKS(3000)) {
+        snprintf(str248, 40, "%02X %02X %02X %02X %02X %02X %02X %02X", data_0x248[0], data_0x248[1], data_0x248[2], data_0x248[3], data_0x248[4], data_0x248[5], data_0x248[6], data_0x248[7]);
+    } else strcpy(str248, "-- -- -- -- -- -- -- --");
+
+    if ((now - last_tick_238) < pdMS_TO_TICKS(3000)) {
+        snprintf(str238, 40, "%02X %02X %02X %02X %02X %02X %02X %02X", data_0x238[0], data_0x238[1], data_0x238[2], data_0x238[3], data_0x238[4], data_0x238[5], data_0x238[6], data_0x238[7]);
+    } else strcpy(str238, "-- -- -- -- -- -- -- --");
+
     
     // 2. Build JSON
     cJSON *root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "id32", str32);
     cJSON_AddStringToObject(root, "id69", str69);
+    cJSON_AddStringToObject(root, "id70", str70);
+    cJSON_AddStringToObject(root, "id31", str31);
+    cJSON_AddStringToObject(root, "id248", str248);
+    cJSON_AddStringToObject(root, "id238", str238);
+    
     cJSON_AddNumberToObject(root, "mode", current_view_mode);
     cJSON_AddBoolToObject(root, "busy", SYSTEM_IS_BUSY);
+
+    // [NEW] Always send EEPROM data for the static card
+    cJSON *eeprom = cJSON_CreateObject();
+    cJSON_AddNumberToObject(eeprom, "cap", g_eeprom_data.nominal_capacity);
+    cJSON_AddNumberToObject(eeprom, "cap_h", g_eeprom_data.capacity_health);
+    cJSON_AddNumberToObject(eeprom, "chg_l", g_eeprom_data.chg_limit);
+    cJSON_AddNumberToObject(eeprom, "dsg_l", g_eeprom_data.dsg_limit);
+    cJSON_AddNumberToObject(eeprom, "sc_l", g_eeprom_data.sc_limit);
+    cJSON_AddNumberToObject(eeprom, "cur_h", g_eeprom_data.currents_health);
+    cJSON_AddStringToObject(eeprom, "fw", g_eeprom_data.fw_version);
+    cJSON_AddStringToObject(eeprom, "pack", g_eeprom_data.pack_number);
+    cJSON_AddItemToObject(root, "eeprom", eeprom);
 
     if (!SYSTEM_IS_BUSY) {
         if (current_view_mode == VIEW_NORMAL) {

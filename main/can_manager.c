@@ -25,6 +25,10 @@ static const char *TAG = "CAN";
 
 #define ID_MON_1        0x032
 #define ID_MON_2        0x069
+#define ID_MON_3        0x070
+#define ID_MON_EVCU    0x031
+#define ID_MON_CHIL_RX 0x248
+#define ID_MON_CHIL_TX 0x238
 
 // --- SUM STATUS CODES ---
 #define SUM_HANDSHAKE   0xFF  
@@ -42,8 +46,19 @@ TaskHandle_t monitor_task_handle = NULL;
 // Shared Variables
 uint8_t data_0x32[8] = {0};
 uint8_t data_0x69[8] = {0};
+uint8_t data_0x70[8] = {0};
+uint8_t data_0x31[8] = {0};
+uint8_t data_0x248[8] = {0};
+uint8_t data_0x238[8] = {0};
+
 volatile uint32_t last_tick_32 = 0;
 volatile uint32_t last_tick_69 = 0;
+volatile uint32_t last_tick_70 = 0;
+volatile uint32_t last_tick_31 = 0;
+volatile uint32_t last_tick_248 = 0;
+volatile uint32_t last_tick_238 = 0;
+
+EepromData g_eeprom_data = {0};
 
 // --- DRIVER MANAGEMENT ---
 
@@ -199,6 +214,59 @@ void monitor_task(void *arg) {
                         memcpy(&g_charge_data.acc_charge_energy, &d[4], 4);
                         break;
                 }
+            }
+
+            // --- Handle ID 0x070 (EEPROM Debug Data) ---
+            // --- Handle ID 0x070 (EEPROM Debug Data) ---
+            else if (rx_msg.identifier == ID_MON_3) {
+                memcpy(data_0x70, rx_msg.data, 8);
+                last_tick_70 = xTaskGetTickCount();
+
+                // ALWAYS parse this data so it's available for the static card
+                uint8_t *d = rx_msg.data;
+                uint8_t mux_id = d[0];
+
+                switch (mux_id) {
+                    case 0x01: // Capacity
+                        g_eeprom_data.nominal_capacity = d[1] | (d[2] << 8) | (d[3] << 16) | (d[4] << 24);
+                        g_eeprom_data.capacity_health = d[7];
+                        break;
+                        
+                    case 0x02: // Current Limits
+                        g_eeprom_data.chg_limit = d[1] | (d[2] << 8);
+                        g_eeprom_data.dsg_limit = d[3] | (d[4] << 8);
+                        g_eeprom_data.sc_limit  = d[5] | (d[6] << 8);
+                        g_eeprom_data.currents_health = d[7];
+                        break;
+                        
+                    case 0x03: // Firmware Version
+                        snprintf(g_eeprom_data.fw_version, sizeof(g_eeprom_data.fw_version), 
+                                 "%c%c%c%c %02X %02X %c", 
+                                 d[1], d[2], d[3], d[4], d[5], d[6], d[7]);
+                        break;
+                        
+                    case 0x04: // Pack Number
+                        snprintf(g_eeprom_data.pack_number, sizeof(g_eeprom_data.pack_number), 
+                                 "%c%c%c %02X %02X %02X%02X", 
+                                 d[1], d[2], d[3], d[4], d[5], d[6], d[7]);
+                        break;
+                }
+            }
+
+            // --- Handle EVCU (0x031) ---
+            else if (rx_msg.identifier == ID_MON_EVCU) {
+                memcpy(data_0x31, rx_msg.data, 8);
+                last_tick_31 = xTaskGetTickCount();
+            }
+            // --- Handle Chiller Rx (0x248) ---
+            else if (rx_msg.identifier == ID_MON_CHIL_RX) {
+                memcpy(data_0x248, rx_msg.data, 8);
+                last_tick_248 = xTaskGetTickCount();
+            }
+            // --- Handle Chiller Tx (0x238) ---
+            else if (rx_msg.identifier == ID_MON_CHIL_TX) {
+                memcpy(data_0x238, rx_msg.data, 8);
+                last_tick_238 = xTaskGetTickCount();
             }
         }
     }

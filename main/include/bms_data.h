@@ -50,4 +50,18 @@ typedef struct {
     uint32_t acc_charge_energy; // Bytes 4-7
 } ChargeData;
 
+// 4. EEPROM / Debug Data (From ID 0x070)
+typedef struct {
+    uint32_t nominal_capacity;
+    uint8_t  capacity_health;
+    
+    uint16_t chg_limit;
+    uint16_t dsg_limit;
+    uint16_t sc_limit;
+    uint8_t  currents_health;
+    
+    char     fw_version[16];   // e.g., "BMSA 01 02 A"
+    char     pack_number[20];  // e.g., "ETX 26 01 0202"
+} EepromData;
+
 #endif // BMS_DATA_H

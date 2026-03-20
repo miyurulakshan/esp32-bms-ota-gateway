@@ -89,12 +89,28 @@ const char* index_html =
                 "<span class='data-label'>ID 0x032 (Normal)</span>"
                 "<div id='val32' class='data-box'>-- -- -- -- -- -- -- --</div>"
             "</div>"
-            "<div>"
+            "<div style='margin-bottom:10px;'>" // Added margin here for spacing
                 "<span class='data-label'>ID 0x069 (Debug)</span>" 
                 "<div id='val69' class='data-box'>-- -- -- -- -- -- -- --</div>"
             "</div>"
+            "<div>" // --- NEW 0x070 BLOCK ---
+                "<span class='data-label'>ID 0x070 (EEPROM)</span>" 
+                "<div id='val70' class='data-box'>-- -- -- -- -- -- -- --</div>"
+            "</div>"
             "<div style='margin-top:5px; text-align:right; font-size:12px; color:#666;'>"
                 "Status: <span id='monitorStatus'>Scanning...</span>"
+            "</div>"
+            "<div style='margin-bottom:10px;'>" 
+                "<span class='data-label'>ID 0x031 (EVCU)</span>" 
+                "<div id='val31' class='data-box'>-- -- -- -- -- -- -- --</div>"
+            "</div>"
+            "<div style='margin-bottom:10px;'>" 
+                "<span class='data-label'>ID 0x248 (Chiller Rx)</span>" 
+                "<div id='val248' class='data-box'>-- -- -- -- -- -- -- --</div>"
+            "</div>"
+            "<div>" 
+                "<span class='data-label'>ID 0x238 (Chiller Tx)</span>" 
+                "<div id='val238' class='data-box'>-- -- -- -- -- -- -- --</div>"
             "</div>"
         "</div>"
         
@@ -189,9 +205,34 @@ const char* index_html =
             "</div>"
         "</div>"
 
+        /* NEW STATIC CARD: EEPROM & METADATA */
+        "<div class='card' id='card_eeprom'>"
+            "<h2>2. Pack Metadata & EEPROM</h2>"
+            
+            "<h3>Capacity Settings (Mux 1)</h3>"
+            "<div class='grid-2'>"
+                "<div><span class='data-label'>Nominal Capacity</span><div id='ep_cap' class='data-box'>--</div></div>"
+                "<div><span class='data-label'>Capacity Health</span><div id='ep_cap_h' class='data-box'>--</div></div>"
+            "</div>"
+            
+            "<h3 style='margin-top:15px;'>Current Limits (Mux 2)</h3>"
+            "<div class='grid-4'>"
+                "<div><span class='data-label'>Chg (A)</span><div id='ep_chg' class='data-box'>--</div></div>"
+                "<div><span class='data-label'>Dsg (A)</span><div id='ep_dsg' class='data-box'>--</div></div>"
+                "<div><span class='data-label'>SC (A)</span><div id='ep_sc' class='data-box'>--</div></div>"
+                "<div><span class='data-label'>Health</span><div id='ep_cur_h' class='data-box'>--</div></div>"
+            "</div>"
+
+            "<h3 style='margin-top:15px;'>Device Identity (Mux 3 & 4)</h3>"
+            "<div class='grid-2'>"
+                "<div><span class='data-label'>Firmware Version</span><div id='ep_fw' class='data-box'>--</div></div>"
+                "<div><span class='data-label'>Pack Number</span><div id='ep_pack' class='data-box'>--</div></div>"
+            "</div>"
+        "</div>"
+
         /* CARD 2: CUSTOM CAN */
         "<div class='card'>"
-            "<h2>2. Send Custom CAN</h2>"
+            "<h2>3. Send Custom CAN</h2>"
             "<div class='row'>"
                 "<div class='col'>"
                     "<label>CAN ID (Hex)</label>"
@@ -209,9 +250,24 @@ const char* index_html =
             "<button class='btn' id='sendCanBtn' onclick='sendCustomMessage()'>Send Message</button>"
         "</div>"
 
+        /* QUICK CONVERTER CARD */
+        "<div class='card'>"
+            "<h2>4. Quick Dec/Hex Converter</h2>"
+            "<div class='grid-2'>"
+                "<div>"
+                    "<label>Decimal (Base 10)</label>"
+                    "<input type='text' id='conv_dec' placeholder='e.g. 255' oninput='convertDec()'>"
+                "</div>"
+                "<div>"
+                    "<label>Hexadecimal (Base 16)</label>"
+                    "<input type='text' id='conv_hex' placeholder='e.g. FF' oninput='convertHex()'>"
+                "</div>"
+            "</div>"
+        "</div>"
+
         /* CARD 3: UPLOAD */
         "<div class='card'>"
-            "<h2>3. Upload Firmware</h2>"
+            "<h2>5. Upload Firmware</h2>"
             "<div class='file-input-wrapper'>"
                 "<input type='file' id='fileInput' accept='.txt,.hex,.csv'>"
             "</div>"
@@ -225,7 +281,7 @@ const char* index_html =
 
         /* CARD 4: FLASH */
         "<div class='card'>"
-            "<h2>4. Update BMS</h2>"
+            "<h2>6. Update BMS</h2>"
             "<div id='bms-stepper'>"
                 "<div class='step-item' id='step1'>"
                     "<div class='step-circle'>1</div>"
@@ -256,6 +312,26 @@ const char* index_html =
         "let isFlashing = false;"
         "let pollInterval = null;"
         "let dataInterval = null;"
+
+        "function convertDec() {"
+            "let decInput = document.getElementById('conv_dec').value;"
+            "let decVal = parseInt(decInput, 10);"
+            "if (!isNaN(decVal)) {"
+                "document.getElementById('conv_hex').value = decVal.toString(16).toUpperCase();"
+            "} else if (decInput === '') {"
+                "document.getElementById('conv_hex').value = '';"
+            "}"
+        "}"
+
+        "function convertHex() {"
+            "let hexInput = document.getElementById('conv_hex').value;"
+            "let hexVal = parseInt(hexInput, 16);"
+            "if (!isNaN(hexVal)) {"
+                "document.getElementById('conv_dec').value = hexVal.toString(10);"
+            "} else if (hexInput === '') {"
+                "document.getElementById('conv_dec').value = '';"
+            "}"
+        "}"
 
         "window.onload = function() {"
             "fetch('/api/status')"
@@ -353,6 +429,10 @@ const char* index_html =
             
             "document.getElementById('val32').style.color = '#00ff88';"
             "document.getElementById('val69').style.color = '#00ff88';"
+            "document.getElementById('val70').style.color = '#00ff88';"
+            "document.getElementById('val31').style.color = '#00ff88';"
+            "document.getElementById('val248').style.color = '#00ff88';"
+            "document.getElementById('val238').style.color = '#00ff88';"
 
             "dataInterval = setInterval(() => {"
                 "if(isFlashing) return;" 
@@ -361,7 +441,24 @@ const char* index_html =
                 ".then(d => {"
                     "document.getElementById('val32').innerText = d.id32;"
                     "document.getElementById('val69').innerText = d.id69;"
+                    "document.getElementById('val70').innerText = d.id70;"
+                    "document.getElementById('val31').innerText = d.id31;"
+                    "document.getElementById('val248').innerText = d.id248;"
+                    "document.getElementById('val238').innerText = d.id238;"
                     
+                    /* Unconditional Static Updates */
+                    "if(d.eeprom) {"
+                        "document.getElementById('ep_cap').innerText = d.eeprom.cap;"
+                        "document.getElementById('ep_cap_h').innerText = '0x' + d.eeprom.cap_h.toString(16);"
+                        "document.getElementById('ep_chg').innerText = d.eeprom.chg_l;"
+                        "document.getElementById('ep_dsg').innerText = d.eeprom.dsg_l;"
+                        "document.getElementById('ep_sc').innerText = d.eeprom.sc_l;"
+                        "document.getElementById('ep_cur_h').innerText = '0x' + d.eeprom.cur_h.toString(16);"
+                        "document.getElementById('ep_fw').innerText = d.eeprom.fw;"
+                        "document.getElementById('ep_pack').innerText = d.eeprom.pack;"
+                    "}"
+
+
                     /* Intelligent Parsing for Data Modes */
                     "if (d.mode === 0 && d.norm) {" 
                         /* 1. Normal Mode (Aggregated from ID 0x32) */
@@ -422,6 +519,10 @@ const char* index_html =
             "document.getElementById('monitorStatus').innerText = 'Paused (Flashing)';"
             "document.getElementById('val32').style.color = '#555';"
             "document.getElementById('val69').style.color = '#555';"
+            "document.getElementById('val70').style.color = '#555';"
+            "document.getElementById('val31').style.color = '#555';"
+            "document.getElementById('val248').style.color = '#555';"
+            "document.getElementById('val238').style.color = '#555';"
         "}"
 
         "function updateStepUI(stepId, state, text) {"
