@@ -93,8 +93,8 @@ const char* index_html =
                 "<span class='data-label'>ID 0x069 (Debug)</span>" 
                 "<div id='val69' class='data-box'>-- -- -- -- -- -- -- --</div>"
             "</div>"
-            "<div>" // --- NEW 0x070 BLOCK ---
-                "<span class='data-label'>ID 0x070 (EEPROM)</span>" 
+            "<div>" // --- NEW 0x035 BLOCK ---
+                "<span class='data-label'>ID 0x035 (EEPROM)</span>" 
                 "<div id='val70' class='data-box'>-- -- -- -- -- -- -- --</div>"
             "</div>"
             "<div style='margin-top:5px; text-align:right; font-size:12px; color:#666;'>"
@@ -227,6 +227,7 @@ const char* index_html =
             "<div class='grid-2'>"
                 "<div><span class='data-label'>Firmware Version</span><div id='ep_fw' class='data-box'>--</div></div>"
                 "<div><span class='data-label'>Pack Number</span><div id='ep_pack' class='data-box'>--</div></div>"
+                "<div><span class='data-label'>Last Update Date</span><div id='ep_upd' class='data-box'>--</div></div>"
             "</div>"
         "</div>"
 
@@ -456,6 +457,7 @@ const char* index_html =
                         "document.getElementById('ep_cur_h').innerText = '0x' + d.eeprom.cur_h.toString(16);"
                         "document.getElementById('ep_fw').innerText = d.eeprom.fw;"
                         "document.getElementById('ep_pack').innerText = d.eeprom.pack;"
+                        "document.getElementById('ep_upd').innerText = d.eeprom.upd_date;"
                     "}"
 
 

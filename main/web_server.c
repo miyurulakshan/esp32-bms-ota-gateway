@@ -224,6 +224,7 @@ static esp_err_t data_get_handler(httpd_req_t *req) {
     cJSON_AddNumberToObject(eeprom, "cur_h", g_eeprom_data.currents_health);
     cJSON_AddStringToObject(eeprom, "fw", g_eeprom_data.fw_version);
     cJSON_AddStringToObject(eeprom, "pack", g_eeprom_data.pack_number);
+    cJSON_AddStringToObject(eeprom, "upd_date", g_eeprom_data.fw_update_date);
     cJSON_AddItemToObject(root, "eeprom", eeprom);
 
     if (!SYSTEM_IS_BUSY) {

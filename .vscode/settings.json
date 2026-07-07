@@ -1,7 +1,10 @@
 {
-  "idf.portWin": "COM8",
+  "idf.portWin": "COM11",
   "idf.flashType": "UART",
   "idf.customExtraVars": {
+    "OPENOCD_SCRIPTS": "C:\\Users\\ashans\\.espressif\\tools\\openocd-esp32\\v0.11.0-esp32-20221026/openocd-esp32/share/openocd/scripts",
+    "IDF_CCACHE_ENABLE": "1",
+    "ESP_ROM_ELF_DIR": "C:\\Users\\ashans\\.espressif\\tools\\esp-rom-elfs\\20220823/",
     "IDF_TARGET": "esp32"
   },
   "clangd.path": "C:\\Users\\miyurul\\.espressif\\tools\\esp-clang\\16.0.1-fe4f10a809\\esp-clang\\bin\\clangd.exe",

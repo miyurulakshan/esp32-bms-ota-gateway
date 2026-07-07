@@ -25,7 +25,7 @@ static const char *TAG = "CAN";
 
 #define ID_MON_1        0x032
 #define ID_MON_2        0x069
-#define ID_MON_3        0x070
+#define ID_MON_3        0x35
 #define ID_MON_EVCU    0x031
 #define ID_MON_CHIL_RX 0x248
 #define ID_MON_CHIL_TX 0x238
@@ -250,6 +250,11 @@ void monitor_task(void *arg) {
                                  "%c%c%c %02X %02X %02X%02X", 
                                  d[1], d[2], d[3], d[4], d[5], d[6], d[7]);
                         break;
+                    case 0x05: // Firmware Update Date
+                    // Assumes year is sent as Hex (0x26 = 2026)
+                    snprintf(g_eeprom_data.fw_update_date, sizeof(g_eeprom_data.fw_update_date), 
+                                "20%02X-%02X-%02X", d[1], d[2], d[3]);
+                    break;
                 }
             }
 

@@ -62,6 +62,9 @@ typedef struct {
     
     char     fw_version[16];   // e.g., "BMSA 01 02 A"
     char     pack_number[20];  // e.g., "ETX 26 01 0202"
+
+    char     fw_update_date[12]; // e.g., "2026-03-25"
+    
 } EepromData;
 
 #endif // BMS_DATA_H
