@@ -13,8 +13,10 @@ static const char *TAG = "CAN";
 #define GPIO_TX 32
 
 // --- TUNABLE DELAYS ---
-#define DELAY_BETWEEN_FRAMES_MS  10  
-#define DELAY_BEFORE_ACK_CHECK   5   
+// Gap between the two data frames of one chunk. This is the only pacing the
+// BMS actually needs (time to drain its RX mailbox before the next frame).
+// Was 10 ms. If the BMS starts missing frames / retrying, raise it back.
+#define DELAY_BETWEEN_FRAMES_MS  5
 
 // --- IDS ---
 #define ID_HANDSHAKE_TX 0x017B84
@@ -327,6 +329,14 @@ static void send_frame(uint32_t id, uint8_t *data) {
     twai_transmit(&tx_msg, pdMS_TO_TICKS(100));
 }
 
+// Sleep at least one RTOS tick, even if pdMS_TO_TICKS() truncates to 0 at low
+// tick rates (e.g. CONFIG_FREERTOS_HZ = 100). Guarantees the two data frames
+// of a chunk are never queued back-to-back with zero gap on the wire.
+static void paced_delay_ms(uint32_t ms) {
+    TickType_t ticks = pdMS_TO_TICKS(ms);
+    vTaskDelay(ticks > 0 ? ticks : 1);
+}
+
 void send_start_cmd() {
     uint8_t data[8] = {0x69, 0x32, 0, 0, 0, 0, 0, 0};
     send_frame(ID_START_TX, data);
@@ -396,17 +406,23 @@ void run_flashing_loop() {
             
             for (int i = 0; i < 2; i++) {
                 if (temp_idx >= firmware_len) break;
-                
+
+                // Pace only BETWEEN the two frames. The old trailing delay
+                // after the last frame (and the pre-ack settle delay) added
+                // no safety: the TWAI driver queues RX frames in the
+                // background, so we can start listening for the ack
+                // immediately without ever missing it.
+                if (i > 0) paced_delay_ms(DELAY_BETWEEN_FRAMES_MS);
+
                 uint8_t chunk[8] = {0};
                 int rem = firmware_len - temp_idx;
                 int len = (rem > 6) ? 6 : rem;
 
-                chunk[0] = firmware_buffer[temp_idx];
-                chunk[1] = firmware_buffer[temp_idx+1];
-                chunk[2] = firmware_buffer[temp_idx+2];
-                chunk[3] = firmware_buffer[temp_idx+3];
-                chunk[4] = firmware_buffer[temp_idx+4];
-                chunk[5] = firmware_buffer[temp_idx+5];
+                // Copy only the bytes that exist; the = {0} init pads the
+                // final partial frame with 0x00 instead of reading past the
+                // end of firmware_buffer (previous code read temp_idx+1..+5
+                // unconditionally).
+                memcpy(chunk, &firmware_buffer[temp_idx], len);
 
                 uint16_t crc = calcrc(chunk, 6);
                 chunk[6] = crc & 0xFF; 
@@ -414,11 +430,9 @@ void run_flashing_loop() {
 
                 send_frame(ID_DATA_TX, chunk); 
                 temp_idx += len;
-                vTaskDelay(pdMS_TO_TICKS(DELAY_BETWEEN_FRAMES_MS));
             }
 
             current_chunk_sent = temp_idx - ota_sent_bytes;
-            vTaskDelay(pdMS_TO_TICKS(DELAY_BEFORE_ACK_CHECK));
 
             for (int wait = 0; wait < 4; wait++) {
                  int s = recieve_twai_sum();

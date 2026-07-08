@@ -249,6 +249,11 @@ const char* index_html =
                  "<input type='text' id='canData' placeholder='e.g. 11 22 AA BB'>"
             "</div>"
             "<button class='btn' id='sendCanBtn' onclick='sendCustomMessage()'>Send Message</button>"
+            "<h3 style='margin-top:15px;'>Quick Commands</h3>"
+            "<div class='grid-2'>"
+                "<button class='btn' id='chillerOnBtn' style='margin-top:10px;' onclick='chillerOn()'>Chiller ON</button>"
+                "<button class='btn btn-red' id='chillerOffBtn' style='margin-top:10px;' onclick='chillerOff()'>Chiller OFF</button>"
+            "</div>"
         "</div>"
 
         /* QUICK CONVERTER CARD */
@@ -421,6 +426,35 @@ const char* index_html =
                 "console.log('CAN Error: ' + e);"
                 "btn.innerText = 'Error';"
                 "setTimeout(() => { btn.disabled = false; btn.innerText = originalText; }, 1000);"
+            "});"
+        "}"
+
+        /* Chiller Quick Commands (use the same /api/send_can endpoint) */
+        /* ON  frame: ID 0x069, data 00 00 01 00 00 00 00 00 */
+        /* OFF frame: ID 0x069, data 00 00 00 00 00 00 00 00  <-- change CHILLER_OFF_DATA below if the OFF frame is different */
+        "var CHILLER_ID = 'DB';"
+        "var CHILLER_ON_DATA  = '00 00 01 00 00 00 00 00';"
+        "var CHILLER_OFF_DATA = '00 00 00 00 00 00 00 00';"
+
+        "function chillerOn()  { sendPresetCan('chillerOnBtn',  CHILLER_ID, false, CHILLER_ON_DATA,  'Chiller ON');  }"
+        "function chillerOff() { sendPresetCan('chillerOffBtn', CHILLER_ID, false, CHILLER_OFF_DATA, 'Chiller OFF'); }"
+
+        "function sendPresetCan(btnId, idStr, ext, dataStr, label) {"
+            "let btn = document.getElementById(btnId);"
+            "btn.disabled = true;"
+            "btn.innerText = 'Sending...';"
+            "fetch('/api/send_can', {"
+                "method: 'POST',"
+                "body: JSON.stringify({ id: cleanHex(idStr), ext: ext, data: cleanHex(dataStr) })"
+            "})"
+            ".then(r => { if(r.ok) return r.json(); throw new Error(r.statusText); })"
+            ".then(d => {"
+                "btn.innerText = 'Sent!';"
+                "setTimeout(() => { btn.disabled = false; btn.innerText = label; }, 1000);"
+            "}).catch(e => {"
+                "console.log('CAN Error: ' + e);"
+                "btn.innerText = 'Error';"
+                "setTimeout(() => { btn.disabled = false; btn.innerText = label; }, 1000);"
             "});"
         "}"
 
