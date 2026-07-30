@@ -80,6 +80,13 @@ const char* index_html =
                 "<option value='1'>Debug (Cell Voltages)</option>"
                 "<option value='2'>Charge Statistics</option>"
             "</select>"
+
+            "<label style='margin-top:15px;'>CAN Bus Bitrate:</label>"
+            "<select id='baudSelect' onchange='changeBaud()'>"
+                "<option value='250' selected>250 kbit/s</option>"
+                "<option value='500'>500 kbit/s</option>"
+            "</select>"
+            "<div id='baudStatus' style='font-size:12px; color:#888; margin-top:6px;'>Active: 250 kbit/s</div>"
         "</div>"
 
         /* CARD 1: LIVE DATA */
@@ -100,6 +107,7 @@ const char* index_html =
             "<div style='margin-top:5px; text-align:right; font-size:12px; color:#666;'>"
                 "Status: <span id='monitorStatus'>Scanning...</span>"
             "</div>"
+            "<div id='busInfo' style='margin-top:5px; font-size:12px; font-family:monospace; color:#888;'>bus: --</div>"
             "<div style='margin-bottom:10px;'>" 
                 "<span class='data-label'>ID 0x031 (EVCU)</span>" 
                 "<div id='val31' class='data-box'>-- -- -- -- -- -- -- --</div>"
@@ -347,6 +355,11 @@ const char* index_html =
                 "document.getElementById('totalBytes').innerText = d.total;"
                 "document.getElementById('sentBytes').innerText = d.sent;"
                 "document.getElementById('sysState').innerText = d.status;"
+
+                "if (d.baud) {"
+                    "document.getElementById('baudSelect').value = String(d.baud / 1000);"
+                    "document.getElementById('baudStatus').innerText = 'Active: ' + (d.baud / 1000) + ' kbit/s';"
+                "}"
                 
                 "if (d.total > 0 && !d.busy) {"
                     "document.getElementById('flashBtn').disabled = false;"
@@ -369,6 +382,63 @@ const char* index_html =
             "}).catch(e => console.log('Init error:', e));"
         "};"
         
+        /* --- [NEW] Bus health readout. c.baud is what the peripheral is really
+              clocked at, so the dropdown is corrected from it on every poll. --- */
+        "var CAN_STATE_NAMES = ['STOPPED','RUNNING','BUS-OFF','RECOVERING'];"
+
+        "function updateCanHealth(c) {"
+            "let sel = document.getElementById('baudSelect');"
+            "let stat = document.getElementById('baudStatus');"
+            "let info = document.getElementById('busInfo');"
+            "let kbps = c.baud / 1000;"
+
+            "if (!sel.disabled && sel.value !== String(kbps)) sel.value = String(kbps);"
+            "stat.innerText = 'Active: ' + kbps + ' kbit/s';"
+
+            "let sname = CAN_STATE_NAMES[c.state] || ('STATE ' + c.state);"
+            "let txt = 'bus: ' + kbps + 'k | ' + sname + ' | bus_err ' + c.bus_err + ' | rx_err ' + c.rx_err;"
+            "if (!c.ok || c.bus_err > 0) {"
+                "info.style.color = '#ff4444';"
+                "info.innerText = txt + '  <-- bitrate mismatch or wiring fault';"
+            "} else {"
+                "info.style.color = '#00ff88';"
+                "info.innerText = txt;"
+            "}"
+        "}"
+
+        /* --- [NEW] CAN Bitrate Switch --- */
+        "function changeBaud() {"
+            "let sel = document.getElementById('baudSelect');"
+            "let stat = document.getElementById('baudStatus');"
+            "let kbps = parseInt(sel.value);"
+            "if (isFlashing) { stat.innerText = 'Cannot change while flashing'; return; }"
+            "sel.disabled = true;"
+            "stat.innerText = 'Switching to ' + kbps + ' kbit/s...';"
+            "stopDataPolling();"
+            "document.getElementById('monitorStatus').innerText = 'Re-timing bus...';"
+            "fetch('/api/set_baud', {"
+                "method: 'POST',"
+                "body: JSON.stringify({ baud: kbps })"
+            "})"
+            ".then(r => r.json().then(d => ({ ok: r.ok, d: d })))"
+            ".then(res => {"
+                /* Firmware reports the bitrate it actually adopted (rolled back on failure) */
+                "if (res.d && res.d.baud) sel.value = String(res.d.baud / 1000);"
+                "if (res.ok) {"
+                    "stat.innerText = 'Active: ' + (res.d.baud / 1000) + ' kbit/s';"
+                "} else {"
+                    "stat.innerText = 'Switch failed - still at ' + (res.d.baud / 1000) + ' kbit/s';"
+                "}"
+                "sel.disabled = false;"
+                "setTimeout(startDataPolling, 400);"
+            "}).catch(e => {"
+                "console.log('Baud error: ' + e);"
+                "stat.innerText = 'Failed to change bitrate';"
+                "sel.disabled = false;"
+                "setTimeout(startDataPolling, 400);"
+            "});"
+        "}"
+
         "function changeMode() {"
             "let mode = document.getElementById('modeSelect').value;"
             "document.getElementById('card_normal').style.display = 'none';"
@@ -480,6 +550,8 @@ const char* index_html =
                     "document.getElementById('val31').innerText = d.id31;"
                     "document.getElementById('val248').innerText = d.id248;"
                     "document.getElementById('val238').innerText = d.id238;"
+
+                    "if (d.can) updateCanHealth(d.can);"
                     
                     /* Unconditional Static Updates */
                     "if(d.eeprom) {"

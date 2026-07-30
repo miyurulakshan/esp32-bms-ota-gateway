@@ -147,9 +147,11 @@ static esp_err_t flash_post_handler(httpd_req_t *req) {
 }
 
 static esp_err_t status_get_handler(httpd_req_t *req) {
-    char resp[150];
-    snprintf(resp, 150, "{\"busy\": %s, \"status\": \"%s\", \"sent\": %ld, \"total\": %ld, \"code\": %d}",
-             SYSTEM_IS_BUSY ? "true" : "false", ota_status_msg, ota_sent_bytes, ota_total_size, bms_status_code);
+    char resp[200];
+    snprintf(resp, sizeof(resp),
+             "{\"busy\": %s, \"status\": \"%s\", \"sent\": %ld, \"total\": %ld, \"code\": %d, \"baud\": %lu}",
+             SYSTEM_IS_BUSY ? "true" : "false", ota_status_msg, ota_sent_bytes, ota_total_size, bms_status_code,
+             (unsigned long)get_can_bitrate());
     httpd_resp_set_type(req, "application/json");
     httpd_resp_send(req, resp, strlen(resp));
     return ESP_OK;
@@ -213,6 +215,20 @@ static esp_err_t data_get_handler(httpd_req_t *req) {
     
     cJSON_AddNumberToObject(root, "mode", current_view_mode);
     cJSON_AddBoolToObject(root, "busy", SYSTEM_IS_BUSY);
+
+    // [NEW] What the TWAI controller is REALLY doing. The UI re-syncs its
+    // dropdown from this every poll, so it can never display a bitrate the
+    // peripheral is not clocked at, and a mismatch shows up as rising bus_err.
+    CanHealth health;
+    get_can_health(&health);
+    cJSON *can = cJSON_CreateObject();
+    cJSON_AddNumberToObject(can, "baud",    health.bitrate);
+    cJSON_AddNumberToObject(can, "state",   health.state);
+    cJSON_AddNumberToObject(can, "bus_err", health.bus_err);
+    cJSON_AddNumberToObject(can, "rx_err",  health.rx_err);
+    cJSON_AddNumberToObject(can, "tx_err",  health.tx_err);
+    cJSON_AddBoolToObject(can, "ok", health.installed && health.running);
+    cJSON_AddItemToObject(root, "can", can);
 
     // [NEW] Always send EEPROM data for the static card
     cJSON *eeprom = cJSON_CreateObject();
@@ -313,6 +329,61 @@ static esp_err_t set_mode_post_handler(httpd_req_t *req) {
     
     httpd_resp_set_type(req, "application/json");
     httpd_resp_send(req, "{\"status\": \"ok\"}", HTTPD_RESP_USE_STRLEN);
+    return ESP_OK;
+}
+
+// [NEW] POST /api/set_baud  body: {"baud": 250}  or  {"baud": 500000}
+static esp_err_t set_baud_post_handler(httpd_req_t *req) {
+    if (SYSTEM_IS_BUSY) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Busy Flashing");
+        return ESP_FAIL;
+    }
+
+    char buf[64];
+    int ret = httpd_req_recv(req, buf, sizeof(buf) - 1);
+    if (ret <= 0) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Recv Failed");
+        return ESP_FAIL;
+    }
+    buf[ret] = '\0';
+
+    cJSON *root = cJSON_Parse(buf);
+    if (!root) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON");
+        return ESP_FAIL;
+    }
+
+    cJSON *j_baud = cJSON_GetObjectItem(root, "baud");
+    uint32_t baud = cJSON_IsNumber(j_baud) ? (uint32_t)j_baud->valuedouble : 0;
+    cJSON_Delete(root);
+
+    // Accept both kbit/s (250 / 500) and bit/s (250000 / 500000) from the UI
+    if (baud == 250 || baud == 500) baud *= 1000;
+
+    esp_err_t res = set_can_bitrate(baud);
+    if (res == ESP_ERR_INVALID_ARG) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Unsupported Bitrate");
+        return ESP_FAIL;
+    }
+
+    // [FIX] Always answer with the bitrate that is ACTUALLY active. On failure
+    // set_can_bitrate() has already rolled back, so the UI corrects itself
+    // instead of showing a speed the hardware never adopted.
+    char resp[96];
+    snprintf(resp, sizeof(resp), "{\"status\": \"%s\", \"baud\": %lu}",
+             (res == ESP_OK) ? "ok" : "failed", (unsigned long)get_can_bitrate());
+
+    if (res != ESP_OK) {
+        ESP_LOGE(TAG, "Bitrate change failed: %s", esp_err_to_name(res));
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_send(req, resp, strlen(resp));
+        return ESP_FAIL;
+    }
+
+    ESP_LOGI(TAG, "CAN bitrate switched to %lu bit/s", (unsigned long)get_can_bitrate());
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_send(req, resp, strlen(resp));
     return ESP_OK;
 }
 
@@ -428,6 +499,9 @@ httpd_handle_t start_webserver(void) {
         
         httpd_uri_t uri_set_mode = { .uri = "/api/set_mode", .method = HTTP_POST, .handler = set_mode_post_handler };
         httpd_register_uri_handler(server, &uri_set_mode);
+
+        httpd_uri_t uri_set_baud = { .uri = "/api/set_baud", .method = HTTP_POST, .handler = set_baud_post_handler };
+        httpd_register_uri_handler(server, &uri_set_baud);
     }
     return server;
 }

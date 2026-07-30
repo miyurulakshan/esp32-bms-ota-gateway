@@ -1,5 +1,5 @@
 {
-  "idf.portWin": "COM11",
+  "idf.portWin": "COM17",
   "idf.flashType": "UART",
   "idf.customExtraVars": {
     "OPENOCD_SCRIPTS": "C:\\Users\\ashans\\.espressif\\tools\\openocd-esp32\\v0.11.0-esp32-20221026/openocd-esp32/share/openocd/scripts",
