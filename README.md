@@ -15,7 +15,7 @@ A robust wireless firmware update system for Battery Management Systems (BMS) us
 - **📊 Real-Time Progress** - Live progress bar and status updates
 - **🛡️ Error Recovery** - Robust timeout handling and state management
 - **💾 Memory Efficient** - Supports up to 150KB firmware with dynamic allocation
-- **🔧 Field tested** - OTA flashing tested on Vega BMS hardwarex
+- **🔧 Field tested** - OTA flashing tested on Vega BMS hardware
   
 ## 📋 Table of Contents
 
@@ -105,8 +105,8 @@ GND ───────────► GND  └──► CAN_L ─────
 
 ### 1. Clone the Repository
 ```bash
-git clone https://github.com/miyurulakshan/esp32-bms-updater.git
-cd esp32-bms-updater
+git clone https://github.com/miyurulakshan/esp32-bms-ota-gateway.git
+cd esp32-bms-ota-gateway
 ```
 
 ### 2. Set Up ESP-IDF Environment
@@ -427,36 +427,6 @@ ESP_LOGI(TAG, "Free heap: %d bytes", esp_get_free_heap_size());
 
 Issues and pull requests are welcome. For bugs, include your ESP32 module, ESP-IDF version, BMS model and the error log.
 
-
-### Reporting Bugs
-
-1. Check existing [Issues](https://github.com/yourusername/esp32-bms-updater/issues)
-2. Create new issue with:
-   - ESP32 module type
-   - ESP-IDF version
-   - BMS model
-   - Complete error log
-   - Steps to reproduce
-
-### Submitting Changes
-
-1. Fork the repository
-2. Create feature branch: `git checkout -b feature/your-feature`
-3. Follow coding style (see `.clang-format`)
-4. Test thoroughly on hardware
-5. Commit changes: `git commit -m "Add your feature"`
-6. Push to branch: `git push origin feature/your-feature`
-7. Open Pull Request with detailed description
-
-### Development Setup
-```bash
-# Install pre-commit hooks
-pip install pre-commit
-pre-commit install
-
-# Format code
-clang-format -i src/*.c include/*.h
-```
 
 ## 📄 License
 
