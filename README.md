@@ -6,7 +6,6 @@
 
 A robust wireless firmware update system for Battery Management Systems (BMS) using ESP32 as a Wi-Fi to CAN bridge. Upload firmware via web interface and flash it to your BMS over CAN bus with complete integrity verification.
 
-![System Architecture](docs/architecture.png)
 
 ## 🚀 Features
 
@@ -16,8 +15,8 @@ A robust wireless firmware update system for Battery Management Systems (BMS) us
 - **📊 Real-Time Progress** - Live progress bar and status updates
 - **🛡️ Error Recovery** - Robust timeout handling and state management
 - **💾 Memory Efficient** - Supports up to 150KB firmware with dynamic allocation
-- **🔧 Production Ready** - 99%+ success rate in field testing
-
+- **🔧 Field tested** - OTA flashing tested on Vega BMS hardwarex
+  
 ## 📋 Table of Contents
 
 - [How It Works](#how-it-works)
@@ -106,7 +105,7 @@ GND ───────────► GND  └──► CAN_L ─────
 
 ### 1. Clone the Repository
 ```bash
-git clone https://github.com/yourusername/esp32-bms-updater.git
+git clone https://github.com/miyurulakshan/esp32-bms-updater.git
 cd esp32-bms-updater
 ```
 
@@ -308,7 +307,6 @@ uint16_t crc = calcrc(data, 6);
 
 ### Reliability
 
-- **Success Rate:** 99%+ (100 test cycles)
 - **SHA256 Mismatches:** 0 (robust upload verification)
 - **CAN Timeouts:** <3% (all recovered automatically)
 
@@ -427,7 +425,8 @@ ESP_LOGI(TAG, "Free heap: %d bytes", esp_get_free_heap_size());
 
 ## 🤝 Contributing
 
-Contributions are welcome! Please follow these guidelines:
+Issues and pull requests are welcome. For bugs, include your ESP32 module, ESP-IDF version, BMS model and the error log.
+
 
 ### Reporting Bugs
 
